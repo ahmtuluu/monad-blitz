@@ -9,7 +9,7 @@ export function Gate() {
   const cfg = useConfig();
   const head = useHead();
   const profiles = useProfiles();
-  const { list } = useEvents();
+  const { list, ready } = useEvents();
   const wanted = new URLSearchParams(location.hash.split('?')[1] || '').get('e');
   const ev = pickEvent(list, wanted);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
@@ -62,7 +62,7 @@ export function Gate() {
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 250); return () => clearInterval(t); }, []);
   const age = signedAt ? Math.min(5, (Date.now() - signedAt) / 1000) : 0;
 
-  if (!ev) return <div className="gate center"><p>Etkinlik bekleniyor…</p></div>;
+  if (!ev) return <div className="gate center"><p>{ready ? 'Etkinlik bekleniyor…' : 'Yükleniyor…'}</p></div>;
   const inside = ev.tickets.filter((t) => t.used).length;
   const fp = flash && profiles[lc(flash.holder)];
 

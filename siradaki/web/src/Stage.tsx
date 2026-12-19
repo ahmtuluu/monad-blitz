@@ -8,7 +8,7 @@ export function Stage() {
   const cfg = useConfig();
   const head = useHead();
   const profiles = useProfiles();
-  const { list } = useEvents();
+  const { list, ready } = useEvents();
   const wanted = new URLSearchParams(location.hash.split('?')[1] || '').get('e');
   const ev = pickEvent(list, wanted);
   const [feed, setFeed] = useState<FeedItem[]>([]);
@@ -66,7 +66,7 @@ export function Stage() {
 
   useEffect(() => { if (swap) { const t = setTimeout(() => setSwap(null), 3500); return () => clearTimeout(t); } }, [swap]);
 
-  if (!ev || !cfg) return <div className="stage center"><h1 className="logo">Sıradaki</h1><p>Etkinlik bekleniyor…</p></div>;
+  if (!ev || !cfg) return <div className="stage center"><h1 className="logo">Sıradaki</h1><p>{ready ? 'Etkinlik bekleniyor…' : 'Yükleniyor…'}</p></div>;
 
   const sold = ev.publicMinted + ev.inviteMinted;
   const blocksLeft = ev.drawBlock ? Math.max(0, ev.drawBlock - head) : 0;

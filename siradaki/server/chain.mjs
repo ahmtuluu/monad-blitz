@@ -248,8 +248,9 @@ export async function createChain(cfg) {
   const tickets = new Map(); // tokenId -> {eventId, owner, invite, used, returned}
   const events = new Map(); // eventId -> {name, organizer, drawBlock}
   let head = 0;
-  let firstBlock = cfg.startBlock;
-  let lastScanned = firstBlock - 1;
+  let ready = false;
+  let firstBlock = 0;
+  let lastScanned = 0;
   // Yuk dengeli RPC'de geride kalan bir dugum eksik log dondurebilir: son 10 blok tekrar taranir, gorulenler atlanir.
   const OVERLAP = 10;
   const seen = new Map(); // islem:logIndex -> blok
@@ -295,6 +296,28 @@ export async function createChain(cfg) {
       } catch {} // drawBlock eski kalirsa keeper yeniden dener ve burasi tekrar cagrilir
       return;
     }
+  }
+
+  /** Acilis: gecmisi taramak yerine durumu tek bir bloktan (H) kontrattan kurar; log taramasi H+1'den baslar. */
+  async function bootstrap() {
+    const H = Number(await rpc('eth_blockNumber'));
+    const at = (functionName, args = []) =>
+      pub.readContract({ address: cfg.siradaki, abi: ABI.Siradaki, functionName, args, blockNumber: BigInt(H) });
+    const [eventCount, ticketCount] = await Promise.all([at('eventCount'), at('ticketCount')]);
+    const ids = (n) => Array.from({ length: Number(n) }, (_, i) => BigInt(i + 1));
+    const [evs, tks] = await Promise.all([
+      Promise.all(ids(eventCount).map((id) => at('getEvent', [id]))),
+      Promise.all(ids(ticketCount).map((id) => Promise.all([at('tickets', [id]), at('ownerOf', [id])]))),
+    ]);
+    evs.forEach((e, i) => events.set(String(i + 1), { name: e.name, organizer: e.organizer, drawBlock: Number(e.drawBlock), seq: 1 }));
+    tks.forEach(([[eventId, invite, used, returned, refunded], owner], i) =>
+      tickets.set(String(i + 1), { eventId: String(eventId), owner, invite, used, returned, refunded }));
+    head = H;
+    firstBlock = H + 1;
+    lastScanned = H;
+    ready = true;
+    console.log(`Durum kuruldu: blok ${H}, ${evs.length} etkinlik, ${tks.length} bilet`);
+    bus.emit('msg', { type: 'ready' });
   }
 
   async function scan() {
@@ -360,7 +383,7 @@ export async function createChain(cfg) {
   let stopped = false;
   (async function loop() {
     while (!stopped) {
-      try { await scan(); } catch (e) { bus.emit('msg', { type: 'error', message: String(e.message || e) }); await sleep(1500); }
+      try { if (!ready) await bootstrap(); await scan(); } catch (e) { bus.emit('msg', { type: 'error', message: String(e.message || e) }); await sleep(1500); }
       await sleep(cfg.pollMs ?? 700);
     }
   })();
@@ -368,6 +391,7 @@ export async function createChain(cfg) {
   return {
     chainId, pub, server, rpc, bus, feed, tickets, events,
     head: () => head,
+    ready: () => ready,
     /** Etkinligin surumu: durumunu degistiren her olayda artar. */
     version: (id) => events.get(String(id))?.seq,
     organizersVersion: () => organizersVersion,

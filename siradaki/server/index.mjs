@@ -20,7 +20,6 @@ const chain = await createChain({
   serverKey: env.SERVER_KEY,
   siradaki: deployment.siradaki,
   masa: deployment.masa,
-  startBlock: deployment.startBlock,
   pollMs: Number(env.POLL_MS || 700),
 });
 console.log(`Zincir ${chain.chainId} | sunucu ${chain.server.address} | RPC ${rpcUrls.join(', ')}`);
@@ -160,6 +159,10 @@ async function eventState(id) {
   return { ...state, head: chain.head() };
 }
 
+// Acilista durum kontrattan kurulana kadar bos liste yerine "hazir degil" doner; ekranlar "Yukleniyor" yazar.
+app.use(['/api/events', '/api/event', '/api/gate'], (req, res, next) =>
+  chain.ready() ? next() : res.status(503).json({ ok: false, error: 'Yukleniyor' }));
+
 app.get('/api/events', wrap(async (req, res) => {
   const ids = [...chain.events.keys()];
   res.json(await Promise.all(ids.map(eventState)));
@@ -217,7 +220,7 @@ app.get('/api/health', wrap(async (req, res) => {
     chain.pub.getBalance({ address: chain.server.address }),
   ]);
   res.json({
-    ok: true, head: chain.head(), rpcCalls: chain.rpc.stats,
+    ok: true, ready: chain.ready(), head: chain.head(), rpcCalls: chain.rpc.stats,
     masaMon: Number(masaMon) / 1e18, serverMon: Number(serverMon) / 1e18,
   });
 }));

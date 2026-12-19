@@ -12,7 +12,7 @@ export function Phone() {
   const cfg = useConfig();
   const head = useHead();
   const profiles = useProfiles();
-  const { list, reload } = useEvents();
+  const { list, ready, reload } = useEvents();
   const [me, setMe] = useState<Me | null>(null);
   const [busy, setBusy] = useState('');
   const [toast, setToast] = useState<{ ok: boolean; text: string; link?: string } | null>(null);
@@ -23,6 +23,7 @@ export function Phone() {
 
   const loadMe = useCallback(() => api<Me>(`/api/me?address=${acc.address}`).then(setMe).catch(() => {}), [acc.address]);
   useEffect(() => { loadMe(); }, [loadMe]);
+  useEffect(() => { if (me) return; const t = setInterval(loadMe, 3000); return () => clearInterval(t); }, [me, loadMe]);
   useStream((m) => {
     if (m.type === 'log' && JSON.stringify(m.args).toLowerCase().includes(lc(acc.address).slice(2))) loadMe();
   });
@@ -74,7 +75,7 @@ export function Phone() {
         <div className="wallet">{tl(me.money)}<small>test parası</small></div>
       </header>
 
-      {!ev && <div className="card"><p>Henüz etkinlik yok. Organizatör açınca burada görünecek.</p></div>}
+      {!ev && <div className="card"><p>{ready ? 'Henüz etkinlik yok. Organizatör açınca burada görünecek.' : 'Yükleniyor…'}</p></div>}
 
       {ev && (
         <section className="card event">

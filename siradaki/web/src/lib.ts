@@ -134,6 +134,12 @@ function ensureStream() {
     const m = JSON.parse(e.data);
     listeners.forEach((l) => l(m));
   };
+  // Sunucu yeniden baslarken vekil 502 dondururse tarayici bir daha denemez: biz yeniden baglaniriz.
+  es.onerror = () => {
+    if (es?.readyState !== EventSource.CLOSED) return;
+    es = null;
+    setTimeout(ensureStream, 2000);
+  };
 }
 export function useStream(fn: Listener) {
   const ref = useRef(fn);
@@ -170,16 +176,17 @@ export function useProfiles() {
 /** Etkinlik listesi; zincirde olay oldukca ve 5 sn'de bir yenilenir. */
 export function useEvents() {
   const [list, setList] = useState<EventState[]>([]);
-  const load = useCallback(() => api<EventState[]>('/api/events').then(setList).catch(() => {}), []);
+  const [ready, setReady] = useState(false); // ilk liste gelene kadar "Yukleniyor"
+  const load = useCallback(() => api<EventState[]>('/api/events').then((l) => { setList(l); setReady(true); }).catch(() => {}), []);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
   useStream((m) => {
-    if (m.type === 'log' || m.type === 'keeper') {
+    if (m.type === 'log' || m.type === 'keeper' || m.type === 'ready') {
       clearTimeout(timer.current);
       timer.current = window.setTimeout(load, 120);
     }
   });
-  return { list, reload: load };
+  return { list, ready, reload: load };
 }
 
 /** Kura blogu gecti ama kimse cekmedi: sunucu takilmis olabilir, "Kurayi cek" dugmesi gosterilir. */
