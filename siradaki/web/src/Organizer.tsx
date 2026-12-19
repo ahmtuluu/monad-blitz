@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, register, sendTx, useWallet, useConfig, useEvents, explain, tl, short, STATUS_TR, txLink, type EventState } from './lib';
 
 export function Organizer() {
@@ -6,20 +6,36 @@ export function Organizer() {
   const cfg = useConfig();
   const { list, reload } = useEvents();
   const [approved, setApproved] = useState<boolean | null>(null);
-  const [registered, setRegistered] = useState<boolean | null>(null);
+  const [me, setMe] = useState<{ registered: boolean; mon: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [regErr, setRegErr] = useState('');
+  const [regBusy, setRegBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; link?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
 
+  const check = useCallback(() => {
+    api(`/api/organizer?address=${acc.address}`).then((r) => setApproved(r.ok)).catch(() => {});
+    return api(`/api/me?address=${acc.address}`).then(setMe).catch(() => {});
+  }, [acc.address]);
   useEffect(() => {
-    const check = () => {
-      api(`/api/organizer?address=${acc.address}`).then((r) => setApproved(r.ok)).catch(() => {});
-      api(`/api/me?address=${acc.address}`).then((r) => setRegistered(r.registered)).catch(() => {});
-    };
     check();
     const t = setInterval(check, 5000);
     return () => clearInterval(t);
-  }, [acc.address]);
+  }, [check]);
+
+  const getMon = async () => {
+    setRegBusy(true);
+    setRegErr('');
+    try {
+      await register(acc, cfg!, { nick: 'Organizatör', icon: 40, code });
+      await check();
+    } catch (e: any) {
+      setRegErr(explain(e.message));
+    } finally {
+      setRegBusy(false);
+    }
+  };
 
   const run = async (fn: string, args: unknown[], ok: string) => {
     setBusy(true);
@@ -29,7 +45,7 @@ export function Organizer() {
       setMsg(r.ok ? { ok: true, text: `${ok} · ${r.ms} ms`, link: txLink(cfg, r.hash) } : { ok: false, text: explain(r.error || '') });
       reload();
     } catch (e: any) {
-      setMsg({ ok: false, text: e.message });
+      setMsg({ ok: false, text: explain(e.message) });
     } finally {
       setBusy(false);
     }
@@ -43,15 +59,20 @@ export function Organizer() {
       <h1>Organizatör</h1>
       <div className="card">
         <div>Cüzdan: <code>{acc.address}</code></div>
-        <div>Durum: {approved ? '✓ onaylı organizatör' : approved === false ? '✕ onaylı değil' : '…'} · {registered ? 'MON var' : 'MON yok'}</div>
+        <div>Durum: {approved ? '✓ onaylı organizatör' : approved === false ? '✕ onaylı değil' : '…'} · {!me ? '…' : BigInt(me.mon) > 0n ? `${(Number(me.mon) / 1e18).toFixed(3)} MON` : 'MON yok'}</div>
         {approved === false && (
           <p className="fine">Onay için sunucuda: <code>npm run approve-organizer -- {acc.address}</code></p>
         )}
-        {registered === false && (
-          <button className="btn small" onClick={() => register(acc, cfg!, { nick: 'Organizatör', icon: 40 }).then(() => setRegistered(true))}>
-            Gas için MON al (kayıt masası)
-          </button>
+        {me?.registered === false && cfg && (
+          <div className="row">
+            {cfg.registerCodeRequired && <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Kayıt kodu" />}
+            <button className="btn small" disabled={regBusy || (cfg.registerCodeRequired && !code.trim())} onClick={getMon}>
+              {regBusy ? 'Kaydediliyor…' : 'Gas için MON al (kayıt masası)'}
+            </button>
+          </div>
         )}
+        {regErr && <p className="err">{regErr}</p>}
+        {me?.registered && BigInt(me.mon) === 0n && <p className="fine">Kayıtlısın ama MON'un yok. Yukarıdaki adrese elle MON gönderilmeli.</p>}
       </div>
 
       <CreateEvent busy={busy || !approved} onCreate={(a) => run('createEvent', a, 'Etkinlik açıldı')} />
