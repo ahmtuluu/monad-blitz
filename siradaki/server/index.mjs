@@ -238,7 +238,8 @@ const usedAttempts = new Map(); // adres:zaman:veri -> gorulme
 const lastAlert = new Map(); // adres -> zaman
 async function announceRejection(from, data, { ts, sig }, r) {
   const now = Date.now();
-  if (!r.revert || !profiles[from] || !Number.isInteger(ts) || Math.abs(now - ts) > ATTEMPT_MS) return;
+  if (r.error !== 'TransferDisabled' && !(r.revert && r.fn === 'redeem')) return; // sahne yalnizca bunlari gosterir
+  if (!profiles[from] || !Number.isInteger(ts) || Math.abs(now - ts) > ATTEMPT_MS) return;
   for (const [s, at] of usedAttempts) if (now - at > ATTEMPT_MS * 2) usedAttempts.delete(s);
   const message = attemptMessage({ chainId: chain.chainId, siradaki: deployment.siradaki, from, data, ts });
   if (!(await signedBy(from, message, sig))) return;
