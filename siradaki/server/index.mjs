@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isAddress, getAddress, parseEther, verifyMessage } from 'viem';
 import { createChain, abi } from './chain.mjs';
-import { cleanNick, registerMessage } from '../shared/messages.mjs';
+import { attemptMessage, cleanNick, registerMessage } from '../shared/messages.mjs';
 
 const env = process.env;
 const deployment = JSON.parse(readFileSync(new URL('../deployment.json', import.meta.url)));
@@ -222,12 +222,29 @@ app.get('/api/organizer', wrap(async (req, res) => {
 
 app.get('/api/feed', (req, res) => res.json(chain.feed.slice(-100)));
 
+// Sahneye uyari: kayitli kisi, kendi imzasi, en cok 30 sn'lik; ayni imza bir kez, kisi basi 3 sn'de bir.
+const ATTEMPT_MS = 30_000;
+const usedAttempts = new Map(); // adres:zaman:veri -> gorulme
+const lastAlert = new Map(); // adres -> zaman
+async function announceRejection(from, data, { ts, sig }, r) {
+  const now = Date.now();
+  if (!r.revert || !profiles[from] || !Number.isInteger(ts) || Math.abs(now - ts) > ATTEMPT_MS) return;
+  for (const [s, at] of usedAttempts) if (now - at > ATTEMPT_MS * 2) usedAttempts.delete(s);
+  const message = attemptMessage({ chainId: chain.chainId, siradaki: deployment.siradaki, from, data, ts });
+  if (!(await signedBy(from, message, sig))) return;
+  const id = `${from}:${ts}:${data}`;
+  if (usedAttempts.has(id) || now - (lastAlert.get(from) || 0) < 3000) return;
+  usedAttempts.set(id, now);
+  lastAlert.set(from, now);
+  chain.bus.emit('msg', { type: 'rejected', from, fn: r.fn, error: r.error });
+}
+
 app.post('/api/prepare', wrap(async (req, res) => {
   const from = addr(req.body.from);
   const data = String(req.body.data || '');
   if (!/^0x[0-9a-fA-F]*$/.test(data)) throw new Error('Gecersiz veri');
   const r = await chain.prepare(from, data);
-  if (!r.ok) chain.bus.emit('msg', { type: 'rejected', from, fn: r.fn, error: r.error });
+  if (!r.ok) await announceRejection(from, data, req.body, r);
   res.json(r);
 }));
 

@@ -70,6 +70,7 @@ export function createRpc(urls, rps = 16) {
 
 // ------------------------------------------------------------------ hata adini cozmek
 const ERROR_ABI = [...ABI.Siradaki, ...ABI.KayitMasasi, ...ABI.TestTRY].filter((x) => x.type === 'error');
+const ERROR_NAMES = new Set(ERROR_ABI.map((e) => e.name));
 const ERROR_BY_SELECTOR = new Map(ERROR_ABI.map((e) => [toFunctionSelector(e), e.name]));
 
 export function revertName(err) {
@@ -201,7 +202,8 @@ export async function createChain(cfg) {
     try {
       gas = await pub.estimateGas({ account: from, to, data });
     } catch (e) {
-      return { ok: false, error: revertName(e), fn: name };
+      const error = revertName(e);
+      return { ok: false, error, revert: ERROR_NAMES.has(error), fn: name };
     }
     const key = from.toLowerCase();
     const [n, f] = await Promise.all([

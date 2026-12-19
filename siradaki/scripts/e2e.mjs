@@ -6,7 +6,7 @@ import { encodeFunctionData, encodeAbiParameters, keccak256, createPublicClient,
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { readFileSync } from 'node:fs';
 import { createRpc } from '../server/chain.mjs';
-import { registerMessage } from '../shared/messages.mjs';
+import { attemptMessage, registerMessage } from '../shared/messages.mjs';
 import abiAll from '../shared/abi.json' with { type: 'json' };
 
 const BASE = process.env.BASE_URL || 'http://localhost:8787';
@@ -21,9 +21,11 @@ const api = async (path, body) => {
 const cfg = await api('/api/config');
 const phone = (label) => ({ label, acc: privateKeyToAccount(generatePrivateKey()) });
 
-async function send(p, functionName, args) {
+async function send(p, functionName, args, { unsigned = false } = {}) {
   const data = encodeFunctionData({ abi: abiAll.Siradaki, functionName, args });
-  const prep = await api('/api/prepare', { from: p.acc.address, data });
+  const ts = Date.now();
+  const sig = unsigned ? undefined : await p.acc.signMessage({ message: attemptMessage({ chainId: cfg.chainId, siradaki: cfg.siradaki, from: p.acc.address, data, ts }) });
+  const prep = await api('/api/prepare', { from: p.acc.address, data, ts, sig });
   if (!prep.ok) return { ok: false, error: prep.error };
   const raw = await p.acc.signTransaction({
     chainId: prep.chainId, type: 'eip1559', to: prep.to, data, nonce: prep.nonce,
@@ -90,7 +92,25 @@ const tokenOf = (p) => st.tickets.find((t) => t.owner.toLowerCase() === p.acc.ad
 
 // ------------------------------------------------------------------ reddedilen aktarim
 console.log('\n3) Karaborsa: dogrudan aktarim');
-const tr = await send(P[0], 'transferFrom', [P[0].acc.address, P[8].acc.address, BigInt(tokenOf(P[0]))]);
+const alerts = [];
+const stream = new AbortController();
+const sse = await fetch(BASE + '/api/stream', { signal: stream.signal });
+(async () => {
+  let buf = '';
+  for await (const chunk of sse.body.pipeThrough(new TextDecoderStream())) {
+    const parts = (buf + chunk).split('\n\n');
+    buf = parts.pop();
+    for (const x of parts) if (x.startsWith('data: ')) { const m = JSON.parse(x.slice(6)); if (m.type === 'rejected') alerts.push(m); }
+  }
+})().catch(() => {});
+const resale = [P[0].acc.address, P[8].acc.address, BigInt(tokenOf(P[0]))];
+await send(P[0], 'transferFrom', resale, { unsigned: true });
+await sleep(300);
+check(alerts.length === 0, 'imzasiz deneme sahneye uyari dusurmez');
+const tr = await send(P[0], 'transferFrom', resale);
+await sleep(300);
+check(alerts.length === 1 && alerts[0].from === P[0].acc.address, 'imzali deneme sahnede gorunur');
+stream.abort();
 check(!tr.ok && tr.error === 'TransferDisabled', `transferFrom reddedildi: ${tr.error}`);
 
 // ------------------------------------------------------------------ kisa sira: kura

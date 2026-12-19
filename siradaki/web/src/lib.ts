@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { encodeFunctionData, type Abi, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import abiAll from '../../shared/abi.json';
-import { cleanNick, registerMessage } from '../../shared/messages.mjs';
+import { attemptMessage, cleanNick, registerMessage } from '../../shared/messages.mjs';
 
 export const SIRADAKI_ABI = abiAll.Siradaki as Abi;
 
@@ -114,7 +114,10 @@ export async function sendTx(acc: PrivateKeyAccount, functionName: string, args:
 async function sendOnce(acc: PrivateKeyAccount, functionName: string, args: unknown[]): Promise<TxResult> {
   const t0 = performance.now();
   const data = encodeFunctionData({ abi: SIRADAKI_ABI, functionName, args } as any);
-  const prep = await api('/api/prepare', { from: acc.address, data });
+  const { chainId, siradaki } = await getConfig();
+  const ts = Date.now();
+  const sig = await acc.signMessage({ message: attemptMessage({ chainId, siradaki, from: acc.address, data, ts }) });
+  const prep = await api('/api/prepare', { from: acc.address, data, ts, sig });
   if (!prep.ok) return { ok: false, error: prep.error, fn: prep.fn };
   const raw = await acc.signTransaction({
     chainId: prep.chainId, type: 'eip1559', to: prep.to, data, nonce: prep.nonce,
@@ -159,9 +162,14 @@ export function useHead(initial = 0) {
   return head;
 }
 
+let cfgOnce: Promise<Config> | null = null;
+function getConfig() {
+  cfgOnce ??= api<Config>('/api/config').catch((e) => { cfgOnce = null; throw e; });
+  return cfgOnce;
+}
 export function useConfig() {
   const [cfg, setCfg] = useState<Config | null>(null);
-  useEffect(() => { api<Config>('/api/config').then(setCfg).catch(() => setTimeout(() => location.reload(), 3000)); }, []);
+  useEffect(() => { getConfig().then(setCfg).catch(() => setTimeout(() => location.reload(), 3000)); }, []);
   return cfg;
 }
 
