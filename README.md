@@ -8,7 +8,6 @@
 | Canlı site | https://siradaki-production-a8a01700.up.railway.app |
 | Siradaki kontratı (Monad testnet) | [`0xdbec149bac8482e2160502f1cca276e354820f8b`](https://testnet.monadvision.com/address/0xdbec149bac8482e2160502f1cca276e354820f8b) |
 | Ayrıntı, kurulum, adresler | [`siradaki/README.md`](siradaki/README.md) |
-| Teknik tasarım (v4) | [`SIRADAKI_BILET_TEKNIK_v4.md`](SIRADAKI_BILET_TEKNIK_v4.md) |
 
 ## Hızlı başlangıç
 
@@ -25,6 +24,7 @@ npm run build && npm start # http://localhost:8787
 
 | Yol | İçerik |
 |---|---|
-| `siradaki/` | **Ana proje**: kontratlar, sunucu, web, betikler |
-| `SIRADAKI_BILET_TEKNIK_v4.md` | Tasarım dokümanı |
-| `arsiv/` | Önceki fikirler (Yankı yoklama, Yankı Bilet v2: ses kapısı). Kullanılmıyor |
+| `siradaki/contracts/` | Akıllı kontratlar ve testleri (Foundry) |
+| `siradaki/server/` | Sunucu (Node, Express, viem) |
+| `siradaki/web/` | Telefon, sahne, kapı ve organizatör ekranları (React) |
+| `siradaki/scripts/` | Deploy, organizatör onayı ve test betikleri |

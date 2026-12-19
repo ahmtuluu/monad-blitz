@@ -3,7 +3,7 @@
 > **Satıcı alıcıyı seçemez, fiyatı değiştiremez.**
 > Gidemeyen bileti kontrata bırakır. Kontrat bileti aynı fiyattan sıradakine verir, parayı aynı işlemde bırakana gönderir.
 
-Monad Blitz Kayseri. Tasarım dokümanı: [`../SIRADAKI_BILET_TEKNIK_v4.md`](../SIRADAKI_BILET_TEKNIK_v4.md)
+Monad Blitz Kayseri.
 
 | | |
 |---|---|
