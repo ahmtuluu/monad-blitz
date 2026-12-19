@@ -6,6 +6,7 @@ Monad Blitz hackathonu için ekip deposu.
 
 | Yol | İçerik |
 |---|---|
+| `siradaki/` | **v3: Sıradaki** kontratı, test parası ve testleri. Güncel sürüm budur |
 | `YANKI_BILET_TEKNIK_v2.md` | **Ana proje: Yankı Bilet** teknik tasarım dokümanı (tek doğruluk kaynağı) |
 | `yanki-bilet/contracts/` | Yankı Bilet akıllı sözleşmesi + 56 birim testi + 5 değişmez (invariant) testi |
 | `YANKI_OZET.txt` | Yankı (yoklama) fikrinin ekip özeti |
