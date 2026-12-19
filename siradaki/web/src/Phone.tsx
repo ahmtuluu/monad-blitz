@@ -5,7 +5,7 @@ import {
 } from './lib';
 import { Scanner } from './Scanner';
 
-interface Me { address: string; mon: string; money: string; registered: boolean; profile: { nick: string; icon: number } | null }
+interface Me { address: string; mon: string; lowMon: boolean; money: string; registered: boolean; profile: { nick: string; icon: number } | null }
 
 export function Phone() {
   const acc = useWallet('phone');
@@ -39,7 +39,7 @@ export function Phone() {
       loadMe();
       return r;
     } catch (e: any) {
-      setToast({ ok: false, text: e.message || String(e) });
+      setToast({ ok: false, text: explain(e.message || String(e)) });
     } finally {
       setBusy('');
     }
@@ -74,6 +74,13 @@ export function Phone() {
         </div>
         <div className="wallet">{tl(me.money)}<small>test parası</small></div>
       </header>
+
+      {me.lowMon && (
+        <div className="card warn">
+          {BigInt(me.mon) > 0n ? 'MON azaldı, birkaç işlem sonra bitebilir.' : 'MON bitti, işlem yapamazsın.'} Ekipten iste, adresin:
+          <code>{acc.address}</code>
+        </div>
+      )}
 
       {!ev && <div className="card"><p>{ready ? 'Henüz etkinlik yok. Organizatör açınca burada görünecek.' : 'Yükleniyor…'}</p></div>}
 

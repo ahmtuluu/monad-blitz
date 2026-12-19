@@ -89,7 +89,7 @@ export function revertName(err) {
   const text = `${err?.message || ''} ${err?.details || ''}`;
   const sel = text.match(/custom error (0x[0-9a-fA-F]{8})/)?.[1];
   if (sel) return ERROR_BY_SELECTOR.get(sel.toLowerCase()) || sel;
-  if (/insufficient funds/i.test(text)) return 'InsufficientGas';
+  if (/insufficient (funds|balance)/i.test(text)) return 'InsufficientGas';
   return err?.shortMessage || err?.message || String(err);
 }
 

@@ -2,7 +2,7 @@
 import express from 'express';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { isAddress, getAddress, verifyMessage } from 'viem';
+import { isAddress, getAddress, parseEther, verifyMessage } from 'viem';
 import { createChain, abi } from './chain.mjs';
 import { cleanNick, registerMessage } from '../shared/messages.mjs';
 
@@ -155,6 +155,7 @@ app.post('/api/register', wrap(async (req, res) => {
 
 app.get('/api/profiles', (req, res) => res.json(profiles));
 
+const LOW_MON = parseEther(env.LOW_MON || '0.05'); // yaklasik bir siraya giris + cikis
 app.get('/api/me', wrap(async (req, res) => {
   const address = addr(req.query.address);
   const [mon, money, registered] = await Promise.all([
@@ -163,7 +164,7 @@ app.get('/api/me', wrap(async (req, res) => {
     chain.pub.readContract({ address: deployment.masa, abi: abi.KayitMasasi, functionName: 'registered', args: [address] }),
   ]);
   const myTickets = [...chain.tickets].filter(([, t]) => t.owner.toLowerCase() === address.toLowerCase()).map(([id, t]) => ({ id, ...t }));
-  res.json({ address, mon: mon.toString(), money: money.toString(), registered, profile: profiles[address] || null, tickets: myTickets });
+  res.json({ address, lowMon: mon < LOW_MON, mon: mon.toString(), money: money.toString(), registered, profile: profiles[address] || null, tickets: myTickets });
 }));
 
 /** Surume bagli onbellek: surum degismedikce zincire gidilmez. Hatayla biten okuma saklanmaz. */

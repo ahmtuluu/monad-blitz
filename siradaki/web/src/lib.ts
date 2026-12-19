@@ -58,6 +58,7 @@ const ERRORS: Record<string, string> = {
   AlreadyReturned: 'Bilet zaten havuzda.',
   NotReturned: 'Bilet havuzda değil.',
   BadParams: 'Geçersiz değerler.',
+  InsufficientGas: 'MON bitti. Ekipten iste.',
 };
 export const explain = (e: string) => ERRORS[e] || e;
 
