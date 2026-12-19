@@ -11,7 +11,7 @@ export interface Config {
   chainId: number; siradaki: string; masa: string; money: string; explorer: string;
   registerCodeRequired: boolean; windowBlocks: number; drawWindow: number; blockMs: number; head: number;
 }
-export interface TicketInfo { id: string; eventId: string; owner: string; invite: boolean; used: boolean; returned: boolean }
+export interface TicketInfo { id: string; eventId: string; owner: string; invite: boolean; used: boolean; returned: boolean; refunded: boolean }
 export interface EventState {
   id: string; name: string; organizer: string; capacity: number; quota: number; publicMinted: number; inviteMinted: number;
   status: 'None' | 'Sale' | 'Open' | 'Ended' | 'Cancelled'; withdrawn: boolean; doorsBy: number; price: string; revenue: string;
@@ -201,12 +201,28 @@ export function useEvents() {
 /** Kura blogu gecti ama kimse cekmedi: sunucu takilmis olabilir, "Kurayi cek" dugmesi gosterilir. */
 export const drawOverdue = (ev: EventState | null, head: number) => !!ev && ev.status === 'Sale' && ev.drawBlock > 0 && head > ev.drawBlock + 20;
 
-/** Secili etkinlik: URL'deki ?e=, yoksa satistaki/acik son etkinlik. */
-export function pickEvent(list: EventState[], wanted?: string | null) {
-  if (wanted) return list.find((e) => e.id === wanted) || null;
-  const live = list.filter((e) => e.status === 'Sale' || e.status === 'Open');
-  return live[live.length - 1] || list[list.length - 1] || null;
+const isLive = (e: EventState) => e.status === 'Sale' || e.status === 'Open';
+export const ticketOf = (e: EventState, my: string) => e.tickets.find((t) => lc(t.owner) === lc(my));
+export const queuePosOf = (e: EventState, my: string) => e.queue.findIndex((a) => lc(a) === lc(my));
+
+/** Kisinin bu etkinlikte yapacak isi var mi? (kilitli para, kullanilmamis bilet, alinmamis iade) */
+function hasBusiness(e: EventState, my: string) {
+  if (queuePosOf(e, my) >= 0) return true;
+  const t = ticketOf(e, my);
+  return !!t && ((isLive(e) && !t.used) || (e.status === 'Cancelled' && !t.invite && !t.refunded));
 }
+
+/** Secili etkinlik: URL'deki ?e=; telefonda once kisinin biletinin/sirasinin oldugu; yoksa satistaki/acik son etkinlik. */
+export function pickEvent(list: EventState[], wanted?: string | null, my?: string) {
+  if (wanted) return list.find((e) => e.id === wanted) || null;
+  const last = (f: (e: EventState) => boolean) => list.filter(f).pop();
+  return (my && (last((e) => hasBusiness(e, my)) || last((e) => isLive(e) && !!ticketOf(e, my))))
+    || last(isLive) || list[list.length - 1] || null;
+}
+
+/** Telefondaki liste: kisinin bileti/sirasi olanlar + satistaki diger etkinlikler, yeniden eskiye. */
+export const myEvents = (list: EventState[], my: string) =>
+  list.filter((e) => isLive(e) || ticketOf(e, my) || queuePosOf(e, my) >= 0).reverse();
 
 export function txLink(cfg: Config | null, hash?: string) {
   return cfg?.explorer && hash ? `${cfg.explorer}/tx/${hash}` : undefined;

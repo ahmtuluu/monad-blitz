@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   api, register, sendTx, useWallet, useConfig, useEvents, useHead, useProfiles, useStream, pickEvent, explain, tl, lc, short,
-  ICONS, STATUS_TR, txLink, parseGateCode, drawOverdue, type Config, type TxResult, type EventState,
+  ICONS, STATUS_TR, txLink, parseGateCode, drawOverdue, ticketOf, queuePosOf, myEvents, type Config, type TxResult, type EventState,
 } from './lib';
 import { Scanner } from './Scanner';
 
@@ -19,7 +19,8 @@ export function Phone() {
   const [scan, setScan] = useState(false);
   const [entered, setEntered] = useState<number | null>(null);
   const wanted = new URLSearchParams(location.hash.split('?')[1] || '').get('e');
-  const ev = pickEvent(list, wanted);
+  const [sel, setSel] = useState<string | null>(null);
+  const ev = pickEvent(list, sel || wanted, acc.address);
 
   const loadMe = useCallback(() => api<Me>(`/api/me?address=${acc.address}`).then(setMe).catch(() => {}), [acc.address]);
   useEffect(() => { loadMe(); }, [loadMe]);
@@ -49,8 +50,9 @@ export function Phone() {
   if (!me.registered || !me.profile) return <Register acc={acc} cfg={cfg} onDone={loadMe} />;
 
   const my = lc(acc.address);
-  const ticket = ev?.tickets.find((t) => lc(t.owner) === my);
-  const queuePos = ev ? ev.queue.findIndex((a) => lc(a) === my) : -1;
+  const ticket = ev ? ticketOf(ev, my) : undefined;
+  const queuePos = ev ? queuePosOf(ev, my) : -1;
+  const mine = myEvents(list, my);
   const publicLeft = ev ? ev.capacity - ev.quota - ev.publicMinted : 0;
   const blocksLeft = ev && ev.drawBlock ? Math.max(0, ev.drawBlock - head) : 0;
   const crowded = ev ? ev.queue.length >= 3 && ev.poolCount === 0 : false;
@@ -159,6 +161,18 @@ export function Phone() {
         </section>
       )}
 
+      {(mine.length > 1 || (mine.length === 1 && mine[0].id !== ev?.id)) && (
+        <section className="card my-events">
+          <h3>Biletlerim ve sıralarım</h3>
+          {mine.map((e) => (
+            <button key={e.id} className={`my-event ${e.id === ev?.id ? 'on' : ''}`} disabled={!!busy} onClick={() => setSel(e.id)}>
+              <b>{e.name}</b>
+              <small>{involvement(e, my)} · {STATUS_TR[e.status]}</small>
+            </button>
+          ))}
+        </section>
+      )}
+
       {toast && (
         <div className={`toast ${toast.ok ? 'ok' : 'bad'}`} onClick={() => setToast(null)}>
           {toast.ok ? '✓ ' : '✕ '}{toast.text}
@@ -171,6 +185,15 @@ export function Phone() {
       </footer>
     </div>
   );
+}
+
+function involvement(e: EventState, my: string) {
+  const t = ticketOf(e, my);
+  const pos = queuePosOf(e, my);
+  if (pos >= 0) return `${pos + 1}. sıradasın`;
+  if (!t) return 'Biletin yok';
+  if (e.status === 'Cancelled') return t.invite ? 'Davetiye' : t.refunded ? 'İade alındı' : 'İadeni al';
+  return t.used ? 'İçeridesin' : t.returned && e.status === 'Sale' ? `Bilet #${t.id} havuzda` : `Bilet #${t.id}`;
 }
 
 function TicketCard({ ev, ticket, head, profile, entered }: {
