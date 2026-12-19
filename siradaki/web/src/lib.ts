@@ -59,6 +59,8 @@ const ERRORS: Record<string, string> = {
   NotReturned: 'Bilet havuzda değil.',
   BadParams: 'Geçersiz değerler.',
   InsufficientGas: 'MON bitti. Ekipten iste.',
+  RpcDown: 'Ağa ulaşılamıyor. Birkaç saniye sonra tekrar dene.',
+  TxUnknown: 'İşlemin sonucu henüz belli değil. Tekrar denemeden önce birkaç saniye bekleyip ekranı kontrol et.',
 };
 export const explain = (e: string) => ERRORS[e] || e;
 

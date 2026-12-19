@@ -6,7 +6,7 @@
 //  - eth_sendRawTransactionSync varsa gonderim + makbuz tek istek; yoksa eski yol.
 import {
   createPublicClient, custom, defineChain, decodeEventLog, decodeErrorResult, encodeFunctionData,
-  parseTransaction, toFunctionSelector, toEventSelector, recoverTransactionAddress,
+  parseTransaction, toFunctionSelector, toEventSelector, recoverTransactionAddress, keccak256,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { readFileSync } from 'node:fs';
@@ -39,21 +39,22 @@ export function createRpc(urls, rps = 16) {
     for (let attempt = 0; attempt < Math.max(3, urls.length * 2); attempt++) {
       await take();
       stats.calls++;
-      const url = urls[idx % urls.length];
-      let res;
+      const used = idx;
+      const url = urls[used % urls.length];
+      const nextUrl = () => { if (idx === used) idx++; stats.retries++; }; // ayni anda hata alanlar ucu bir kez degistirir
+      let j;
       try {
-        res = await fetch(url, {
+        const res = await fetch(url, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }),
+          signal: AbortSignal.timeout(8000),
         });
+        if (res.status === 429 || res.status >= 500) throw new Error(`RPC ${res.status}`);
+        j = await res.json();
       } catch (e) {
-        lastErr = e; idx++; stats.retries++; await sleep(250); continue;
+        lastErr = e; nextUrl(); await sleep(300); continue;
       }
-      if (res.status === 429 || res.status >= 500) {
-        lastErr = new Error(`RPC ${res.status}`); idx++; stats.retries++; await sleep(400); continue;
-      }
-      const j = await res.json();
       if (j.error) {
         const e = new Error(j.error.message);
         e.code = j.error.code;
@@ -62,7 +63,7 @@ export function createRpc(urls, rps = 16) {
       }
       return j.result;
     }
-    throw lastErr;
+    throw Object.assign(new Error(`RPC yanit vermiyor: ${lastErr?.message}`), { network: true });
   }
   call.stats = stats;
   return call;
@@ -85,6 +86,7 @@ export function revertName(err) {
       }
     }
     if (x.errorName) return x.errorName;
+    if (x.network) return 'RpcDown';
     x = x.cause;
   }
   const text = `${err?.message || ''} ${err?.details || ''}`;
@@ -111,7 +113,7 @@ export async function createChain(cfg) {
     nativeCurrency: { name: 'MON', symbol: 'MON', decimals: 18 },
     rpcUrls: { default: { http: cfg.rpcUrls } },
   });
-  const pub = createPublicClient({ chain, transport: custom({ request: ({ method, params }) => rpc(method, params) }) });
+  const pub = createPublicClient({ chain, transport: custom({ request: ({ method, params }) => rpc(method, params) }, { retryCount: 0 }) }); // yeniden denemeyi rpc() yapar
   const server = privateKeyToAccount(cfg.serverKey);
   const bus = new EventEmitter();
   bus.setMaxListeners(1000);
@@ -128,22 +130,39 @@ export async function createChain(cfg) {
   // ---------------------------------------------------------------- gonderim + makbuz
   let syncSupported = true;
   async function broadcast(raw) {
-    if (syncSupported) {
-      try {
-        const r = await rpc('eth_sendRawTransactionSync', [raw]);
-        if (r && r.status) return normalizeReceipt(r);
-      } catch (e) {
-        if (e.code === -32601 || /not (found|supported)|does not exist|unsupported/i.test(e.message)) syncSupported = false;
-        else throw e;
+    const hash = keccak256(raw);
+    try {
+      if (syncSupported) {
+        try {
+          const r = await rpc('eth_sendRawTransactionSync', [raw]);
+          if (r && r.status) return normalizeReceipt(r);
+        } catch (e) {
+          if (e.code === -32601 || /not (found|supported)|does not exist|unsupported/i.test(e.message)) syncSupported = false;
+          else throw e;
+        }
       }
+      if (!syncSupported) await rpc('eth_sendRawTransaction', [raw]);
+    } catch (e) {
+      // Hata, islemin zincire GIRMEDIGI anlamina gelmeyebilir (zaman asimi, yeniden gonderimde "nonce too low").
+      const maybeSent = e.network || /already|known|timed? ?out|mempool/i.test(e.message);
+      if (!maybeSent && !/nonce/i.test(e.message)) throw e;
+      const r = await waitReceipt(hash, maybeSent ? 10_000 : 1000);
+      if (r) return r;
+      throw maybeSent ? new Error('TxUnknown') : e;
     }
-    const hash = await rpc('eth_sendRawTransaction', [raw]);
-    for (let i = 0; i < 120; i++) {
-      const r = await rpc('eth_getTransactionReceipt', [hash]);
+    const r = await waitReceipt(hash, 40_000);
+    if (!r) throw new Error('TxUnknown');
+    return r;
+  }
+  /** Makbuzu bekler; sure dolarsa null. RPC kesintisi beklemeyi bozmaz. */
+  async function waitReceipt(hash, ms) {
+    const end = Date.now() + ms;
+    do {
+      const r = await rpc('eth_getTransactionReceipt', [hash]).catch(() => null);
       if (r) return normalizeReceipt(r);
       await sleep(300);
-    }
-    throw new Error('Makbuz zaman asimi: ' + hash);
+    } while (Date.now() < end);
+    return null;
   }
   function normalizeReceipt(r) {
     return {
@@ -184,8 +203,8 @@ export async function createChain(cfg) {
       nonce++;
       return r;
     } catch (e) {
+      nonce = null; // sonuc belirsiz olabilir: siradaki islemden once zincirden yeniden okunur
       if (retry && /nonce/i.test(e.message)) {
-        nonce = null;
         return sendServerTx(to, contractAbi, functionName, args, false);
       }
       throw e;
@@ -385,7 +404,7 @@ export async function createChain(cfg) {
   let stopped = false;
   (async function loop() {
     while (!stopped) {
-      try { if (!ready) await bootstrap(); await scan(); } catch (e) { bus.emit('msg', { type: 'error', message: String(e.message || e) }); await sleep(1500); }
+      try { if (!ready) await bootstrap(); await scan(); } catch (e) { console.error('Zincir okunamadi:', revertName(e)); await sleep(1500); }
       await sleep(cfg.pollMs ?? 700);
     }
   })();
