@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useConfig, useEvents, useHead, useProfiles, useStream, pickEvent, ICONS, lc, short, tl, STATUS_TR, type Profile, type StreamMsg } from './lib';
+import { api, drawOverdue, useConfig, useEvents, useHead, useProfiles, useStream, pickEvent, ICONS, lc, short, tl, STATUS_TR, type Profile, type StreamMsg } from './lib';
 
 interface FeedItem { id: number; icon: string; text: string; tone: string; tx?: string; block?: number }
 
@@ -13,6 +13,7 @@ export function Stage() {
   const ev = pickEvent(list, wanted);
   const [feed, setFeed] = useState<FeedItem[]>([]);
   const [blocked, setBlocked] = useState(0);
+  const [drawing, setDrawing] = useState(false);
   const [draw, setDraw] = useState<{ cands: string[]; winner: string; started: number } | null>(null);
   const [swap, setSwap] = useState<{ seller: string; buyer: string; instant: boolean } | null>(null);
   const lastQueue = useRef<string[]>([]);
@@ -124,8 +125,13 @@ export function Stage() {
           {ev.drawBlock > 0 && (
             <div className="countdown big">
               <div className="bar" style={{ width: `${100 - (blocksLeft / cfg.drawWindow) * 100}%` }} />
-              <span>🎲 Kura: {blocksLeft} blok · ~{Math.ceil((blocksLeft * cfg.blockMs) / 1000)} sn</span>
+              <span>{blocksLeft > 0 ? `🎲 Kura: ${blocksLeft} blok · ~${Math.ceil((blocksLeft * cfg.blockMs) / 1000)} sn` : '🎲 Kura çekiliyor…'}</span>
             </div>
+          )}
+          {drawOverdue(ev, head) && (
+            <button className="btn" disabled={drawing} onClick={() => { setDrawing(true); api('/api/draw', { event: ev.id }).catch(() => {}).finally(() => setDrawing(false)); }}>
+              🎲 Kurayı çek
+            </button>
           )}
           <p className="rule">
             {ev.queue.length >= 3 && ev.poolCount === 0

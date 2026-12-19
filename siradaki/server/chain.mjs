@@ -6,7 +6,7 @@
 //  - eth_sendRawTransactionSync varsa gonderim + makbuz tek istek; yoksa eski yol.
 import {
   createPublicClient, custom, defineChain, decodeEventLog, decodeErrorResult, encodeFunctionData,
-  parseTransaction, toFunctionSelector, recoverTransactionAddress,
+  parseTransaction, toFunctionSelector, toEventSelector, recoverTransactionAddress,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { readFileSync } from 'node:fs';
@@ -98,6 +98,7 @@ const WIDE = new Set(['joinQueue', 'leaveQueue', 'returnTicket', 'draw', 'openDo
 const SELECTORS = new Map(
   ABI.Siradaki.filter((x) => x.type === 'function').map((f) => [toFunctionSelector(f), f.name]),
 );
+const EVENT_NAMES = new Map(ABI.Siradaki.filter((x) => x.type === 'event').map((e) => [toEventSelector(e), e.name]));
 export const fnNameOf = (data) => SELECTORS.get((data || '').slice(0, 10)) || 'bilinmiyor';
 export const gasMultiplier = (name) => (WIDE.has(name) ? 190n : 115n);
 
@@ -149,6 +150,7 @@ export async function createChain(cfg) {
       status: r.status === '0x1' || r.status === 'success' ? 'success' : 'reverted',
       blockNumber: Number(r.blockNumber),
       gasUsed: Number(r.gasUsed),
+      events: (r.logs || []).map((l) => EVENT_NAMES.get(l.topics[0])).filter(Boolean),
     };
   }
 
@@ -247,7 +249,7 @@ export async function createChain(cfg) {
   const events = new Map(); // eventId -> {name, organizer, drawBlock}
   let head = 0;
   let lastScanned = cfg.startBlock - 1;
-  const drawTried = new Set();
+  const draws = new Map(); // eventId -> {next: en erken yeniden deneme zamani, inflight: suren gonderim}
 
   function plain(v) {
     if (typeof v === 'bigint') return v.toString();
@@ -258,8 +260,10 @@ export async function createChain(cfg) {
 
   function apply(name, a) {
     const t = (id) => tickets.get(String(id));
+    const known = a.eventId !== undefined && events.get(String(a.eventId));
+    if (known) known.seq++;
     switch (name) {
-      case 'EventCreated': events.set(String(a.eventId), { name: a.name, organizer: a.organizer, drawBlock: 0 }); break;
+      case 'EventCreated': events.set(String(a.eventId), { name: a.name, organizer: a.organizer, drawBlock: 0, seq: 1 }); break;
       case 'Bought': tickets.set(String(a.tokenId), { eventId: String(a.eventId), owner: a.buyer, invite: false, used: false, returned: false }); break;
       case 'Invited': tickets.set(String(a.tokenId), { eventId: String(a.eventId), owner: a.to, invite: true, used: false, returned: false }); break;
       case 'Returned': if (t(a.tokenId)) t(a.tokenId).returned = true; break;
@@ -272,11 +276,19 @@ export async function createChain(cfg) {
     if (['Drawn', 'DoorsOpened', 'EventCancelled', 'QueueLeft', 'ReturnCancelled'].includes(name)) refreshDraw(String(a.eventId));
   }
 
+  /** Kura blogunu zincirden okur. Okuma surerken yeni olay islendiyse sonuc eskimistir: yeniden okunur. */
   async function refreshDraw(eventId) {
-    try {
-      const e = await pub.readContract({ address: cfg.siradaki, abi: ABI.Siradaki, functionName: 'getEvent', args: [BigInt(eventId)] });
-      if (events.get(eventId)) events.get(eventId).drawBlock = Number(e.drawBlock);
-    } catch {}
+    for (let i = 0; i < 5; i++) {
+      const ev = events.get(eventId);
+      if (!ev) return;
+      const seq = ev.seq;
+      try {
+        const e = await pub.readContract({ address: cfg.siradaki, abi: ABI.Siradaki, functionName: 'getEvent', args: [BigInt(eventId)] });
+        if (ev.seq !== seq) continue;
+        ev.drawBlock = Number(e.drawBlock);
+      } catch {} // drawBlock eski kalirsa keeper yeniden dener ve burasi tekrar cagrilir
+      return;
+    }
   }
 
   async function scan() {
@@ -297,19 +309,39 @@ export async function createChain(cfg) {
       }
       lastScanned = to;
     }
-    await keeper();
+    keeper();
   }
 
   // Zamani gelen kurayi sunucu ceker (draw herkese acik; sunucu yalnizca hizlandirir).
-  async function keeper() {
-    for (const [id, e] of events) {
-      if (e.drawBlock && head > e.drawBlock && !drawTried.has(`${id}:${e.drawBlock}`)) {
-        drawTried.add(`${id}:${e.drawBlock}`);
-        serverTx(cfg.siradaki, ABI.Siradaki, 'draw', [BigInt(id)])
-          .then((r) => bus.emit('msg', { type: 'keeper', eventId: id, hash: r.hash, status: r.status }))
-          .catch(() => refreshDraw(id));
+  // Basarisiz olursa 2 sn sonra yeniden dener; ayni etkinlik icin ayni anda tek islem gonderir.
+  const DRAW_RETRY_MS = 2000;
+  function keeper() {
+    for (const id of events.keys()) drawIfDue(id);
+  }
+  /** Zamani gelmis kurayi ceker. Zaten gonderiliyorsa ayni sozu dondurur; zamani degilse null. */
+  function drawIfDue(id) {
+    const e = events.get(id);
+    if (!e || !e.drawBlock || head <= e.drawBlock) return null;
+    const d = draws.get(id) || { next: 0, inflight: null };
+    draws.set(id, d);
+    if (d.inflight) return d.inflight;
+    if (Date.now() < d.next) return null;
+    d.inflight = (async () => {
+      try {
+        const r = await serverTx(cfg.siradaki, ABI.Siradaki, 'draw', [BigInt(id)]);
+        bus.emit('msg', { type: 'keeper', eventId: id, hash: r.hash, status: r.status });
+        return r.status === 'success';
+      } catch (err) {
+        // DrawNotDue hata degildir: kurayi baskasi cekmis olabilir, durumu yenilemek yeter.
+        if (err.message !== 'DrawNotDue') console.error(`Kura #${id} cekilemedi, yeniden denenecek: ${err.message}`);
+        return false;
+      } finally {
+        await refreshDraw(id);
+        d.next = Date.now() + DRAW_RETRY_MS;
+        d.inflight = null;
       }
-    }
+    })();
+    return d.inflight;
   }
 
   let stopped = false;
@@ -323,7 +355,7 @@ export async function createChain(cfg) {
   return {
     chainId, pub, server, rpc, bus, feed, tickets, events,
     head: () => head,
-    serverTx, prepare, relay,
+    serverTx, prepare, relay, drawIfDue,
     /** Yeni kaydolan taze cuzdan: nonce 0 (bir RPC cagrisi tasarrufu; yanlissa relay hatasiyla temizlenir). */
     seedNonce: (a) => { if (!nonces.has(a.toLowerCase())) nonces.set(a.toLowerCase(), 0); },
     stop: () => { stopped = true; },

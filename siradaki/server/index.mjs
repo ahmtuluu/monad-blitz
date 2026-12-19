@@ -188,6 +188,12 @@ app.post('/api/relay', wrap(async (req, res) => {
   res.json({ ok: r.status === 'success', ...r });
 }));
 
+// Sahnedeki "Kurayi cek": sahnenin cuzdani yok, islemi sunucu gonderir. Zamani gelmemisse hicbir sey yapmaz.
+app.post('/api/draw', wrap(async (req, res) => {
+  const p = chain.drawIfDue(String(req.body.event || ''));
+  res.json({ ok: p ? await p : false });
+}));
+
 app.get('/api/stream', (req, res) => {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
   const send = (m) => res.write(`data: ${JSON.stringify(m)}\n\n`);

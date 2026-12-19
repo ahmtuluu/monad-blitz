@@ -98,7 +98,7 @@ export async function register(acc: PrivateKeyAccount, cfg: Config, p: { nick: s
   return r;
 }
 
-export interface TxResult { ok: boolean; error?: string; hash?: string; fn?: string; ms?: number }
+export interface TxResult { ok: boolean; error?: string; hash?: string; fn?: string; ms?: number; events?: string[] }
 
 /** Telefon islemi: sunucu simule eder (gerekirse hata adini dondurur), telefon imzalar, sunucu iletir. */
 export async function sendTx(acc: PrivateKeyAccount, functionName: string, args: unknown[], retry = true): Promise<TxResult> {
@@ -120,7 +120,7 @@ async function sendOnce(acc: PrivateKeyAccount, functionName: string, args: unkn
     gas: BigInt(prep.gas), maxFeePerGas: BigInt(prep.maxFeePerGas), maxPriorityFeePerGas: BigInt(prep.maxPriorityFeePerGas),
   });
   const r = await api('/api/relay', { raw });
-  return { ok: r.ok, hash: r.hash, error: r.ok ? undefined : (r.error || 'İşlem geri çevrildi'), fn: r.fn, ms: Math.round(performance.now() - t0) };
+  return { ok: r.ok, hash: r.hash, error: r.ok ? undefined : (r.error || 'İşlem geri çevrildi'), fn: r.fn, events: r.events, ms: Math.round(performance.now() - t0) };
 }
 
 // ------------------------------------------------------------------ canli akis
@@ -181,6 +181,9 @@ export function useEvents() {
   });
   return { list, reload: load };
 }
+
+/** Kura blogu gecti ama kimse cekmedi: sunucu takilmis olabilir, "Kurayi cek" dugmesi gosterilir. */
+export const drawOverdue = (ev: EventState | null, head: number) => !!ev && ev.status === 'Sale' && ev.drawBlock > 0 && head > ev.drawBlock + 20;
 
 /** Secili etkinlik: URL'deki ?e=, yoksa satistaki/acik son etkinlik. */
 export function pickEvent(list: EventState[], wanted?: string | null) {

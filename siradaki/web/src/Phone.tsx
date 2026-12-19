@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   api, register, sendTx, useWallet, useConfig, useEvents, useHead, useProfiles, useStream, pickEvent, explain, tl, lc, short,
-  ICONS, STATUS_TR, txLink, parseGateCode, type Config, type TxResult, type EventState,
+  ICONS, STATUS_TR, txLink, parseGateCode, drawOverdue, type Config, type TxResult, type EventState,
 } from './lib';
 import { Scanner } from './Scanner';
 
@@ -27,12 +27,12 @@ export function Phone() {
     if (m.type === 'log' && JSON.stringify(m.args).toLowerCase().includes(lc(acc.address).slice(2))) loadMe();
   });
 
-  const run = async (label: string, fn: string, args: unknown[], okText: string) => {
+  const run = async (label: string, fn: string, args: unknown[], okText: string | ((events: string[]) => string)) => {
     setBusy(label);
     setToast(null);
     try {
       const r: TxResult = await sendTx(acc, fn, args);
-      if (r.ok) setToast({ ok: true, text: `${okText} · ${r.ms} ms`, link: txLink(cfg, r.hash) });
+      if (r.ok) setToast({ ok: true, text: `${typeof okText === 'string' ? okText : okText(r.events || [])} · ${r.ms} ms`, link: txLink(cfg, r.hash) });
       else setToast({ ok: false, text: explain(r.error || '') });
       reload();
       loadMe();
@@ -93,6 +93,11 @@ export function Phone() {
               <div className="bar" style={{ width: `${100 - (blocksLeft / cfg.drawWindow) * 100}%` }} />
               <span>🎲 Kura {blocksLeft > 0 ? `${blocksLeft} blok sonra (~${Math.ceil((blocksLeft * cfg.blockMs) / 1000)} sn)` : 'çekiliyor…'}</span>
             </div>
+          )}
+          {drawOverdue(ev, head) && (
+            <button className="btn" disabled={!!busy} onClick={() => run('draw', 'draw', [BigInt(ev.id)], (e) => (e.includes('DrawRescheduled') ? 'Kuranın süresi geçmiş, 100 blok sonraya yeniden kuruldu' : 'Kura çekildi'))}>
+              {busy === 'draw' ? 'Çekiliyor…' : '🎲 Kurayı çek'}
+            </button>
           )}
         </section>
       )}
