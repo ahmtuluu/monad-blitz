@@ -131,28 +131,33 @@ app.get('/api/me', wrap(async (req, res) => {
   res.json({ address, mon: mon.toString(), money: money.toString(), registered, profile: profiles[address] || null, tickets: myTickets });
 }));
 
-// Etkinlik durumu blok basina onbellekli (RPC butcesini korur)
-const stateCache = new Map();
+/** Surume bagli onbellek: surum degismedikce zincire gidilmez. Hatayla biten okuma saklanmaz. */
+const cache = new Map(); // anahtar -> {version, p}
+function cached(key, version, load) {
+  const hit = cache.get(key);
+  if (hit && hit.version === version) return hit.p;
+  const p = load();
+  cache.set(key, { version, p });
+  p.catch(() => { if (cache.get(key)?.p === p) cache.delete(key); });
+  if (cache.size > 2000) cache.delete(cache.keys().next().value);
+  return p;
+}
+
+// Etkinlik durumu: kontrattaki her degisiklik olay yazar, olay islenince surum artar.
 async function eventState(id) {
-  const key = `${id}:${chain.head()}`;
-  if (stateCache.has(key)) return stateCache.get(key);
-  const p = (async () => {
-    const [e, queue, pool] = await Promise.all([
-      chain.pub.readContract({ address: deployment.siradaki, abi: abi.Siradaki, functionName: 'getEvent', args: [BigInt(id)] }),
-      chain.pub.readContract({ address: deployment.siradaki, abi: abi.Siradaki, functionName: 'queue', args: [BigInt(id)] }),
-      chain.pub.readContract({ address: deployment.siradaki, abi: abi.Siradaki, functionName: 'pool', args: [BigInt(id)] }),
-    ]);
+  const version = chain.version(id);
+  if (!version) throw new Error('Etkinlik bulunamadi');
+  const state = await cached(`event:${id}`, version, async () => {
     const tickets = [...chain.tickets].filter(([, t]) => t.eventId === String(id)).map(([tid, t]) => ({ id: tid, ...t }));
+    const [e, queue, pool] = await Promise.all(['getEvent', 'queue', 'pool'].map((fn) => chain.read(fn, [BigInt(id)])));
     return {
       id: String(id), name: e.name, organizer: e.organizer, capacity: e.capacity, quota: e.quota,
       publicMinted: e.publicMinted, inviteMinted: e.inviteMinted, status: ['None', 'Sale', 'Open', 'Ended', 'Cancelled'][e.status],
       withdrawn: e.withdrawn, doorsBy: Number(e.doorsBy), price: e.price.toString(), revenue: e.revenue.toString(),
-      drawBlock: Number(e.drawBlock), poolCount: e.poolCount, queue, pool: pool.map(String), tickets, head: chain.head(),
+      drawBlock: Number(e.drawBlock), poolCount: e.poolCount, queue, pool: pool.map(String), tickets,
     };
-  })();
-  stateCache.set(key, p);
-  if (stateCache.size > 200) stateCache.delete(stateCache.keys().next().value);
-  return p;
+  });
+  return { ...state, head: chain.head() };
 }
 
 app.get('/api/events', wrap(async (req, res) => {
@@ -163,12 +168,15 @@ app.get('/api/events', wrap(async (req, res) => {
 app.get('/api/event/:id', wrap(async (req, res) => res.json(await eventState(Number(req.params.id)))));
 
 app.get('/api/gate', wrap(async (req, res) => {
-  const ok = await chain.pub.readContract({ address: deployment.siradaki, abi: abi.Siradaki, functionName: 'isGate', args: [BigInt(req.query.event), addr(req.query.address)] });
+  const id = BigInt(req.query.event);
+  const who = addr(req.query.address);
+  const ok = await cached(`gate:${id}:${who}`, chain.version(id), () => chain.read('isGate', [id, who]));
   res.json({ ok });
 }));
 
 app.get('/api/organizer', wrap(async (req, res) => {
-  const ok = await chain.pub.readContract({ address: deployment.siradaki, abi: abi.Siradaki, functionName: 'isOrganizer', args: [addr(req.query.address)] });
+  const who = addr(req.query.address);
+  const ok = await cached(`organizer:${who}`, chain.organizersVersion(), () => chain.read('isOrganizer', [who]));
   res.json({ ok });
 }));
 

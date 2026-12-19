@@ -248,7 +248,12 @@ export async function createChain(cfg) {
   const tickets = new Map(); // tokenId -> {eventId, owner, invite, used, returned}
   const events = new Map(); // eventId -> {name, organizer, drawBlock}
   let head = 0;
-  let lastScanned = cfg.startBlock - 1;
+  let firstBlock = cfg.startBlock;
+  let lastScanned = firstBlock - 1;
+  // Yuk dengeli RPC'de geride kalan bir dugum eksik log dondurebilir: son 10 blok tekrar taranir, gorulenler atlanir.
+  const OVERLAP = 10;
+  const seen = new Map(); // islem:logIndex -> blok
+  let organizersVersion = 0;
   const draws = new Map(); // eventId -> {next: en erken yeniden deneme zamani, inflight: suren gonderim}
 
   function plain(v) {
@@ -262,6 +267,7 @@ export async function createChain(cfg) {
     const t = (id) => tickets.get(String(id));
     const known = a.eventId !== undefined && events.get(String(a.eventId));
     if (known) known.seq++;
+    if (name === 'OrganizerSet') organizersVersion++;
     switch (name) {
       case 'EventCreated': events.set(String(a.eventId), { name: a.name, organizer: a.organizer, drawBlock: 0, seq: 1 }); break;
       case 'Bought': tickets.set(String(a.tokenId), { eventId: String(a.eventId), owner: a.buyer, invite: false, used: false, returned: false }); break;
@@ -295,19 +301,26 @@ export async function createChain(cfg) {
     head = Number(await rpc('eth_blockNumber'));
     bus.emit('msg', { type: 'block', number: head });
     while (lastScanned < head) {
-      const from = lastScanned + 1;
+      const from = Math.max(firstBlock, lastScanned + 1 - OVERLAP);
       const to = Math.min(head, from + 98);
       const logs = await rpc('eth_getLogs', [{ address: [cfg.siradaki, cfg.masa], fromBlock: hex(from), toBlock: hex(to) }]);
+      // Bu dongude await yok: tickets, seq ve lastScanned tek parca degisir, ekranlar ondan sonra haberdar edilir.
+      const fresh = [];
       for (const l of logs) {
+        const key = `${l.transactionHash}:${l.logIndex}`;
+        if (seen.has(key)) continue;
+        seen.set(key, Number(l.blockNumber));
         let d;
         try { d = decodeEventLog({ abi: ALL_ABI, data: l.data, topics: l.topics }); } catch { continue; }
         apply(d.eventName, d.args);
-        const item = { type: 'log', name: d.eventName, args: plain(d.args), block: Number(l.blockNumber), tx: l.transactionHash };
+        const item = { type: 'log', id: key, name: d.eventName, args: plain(d.args), block: Number(l.blockNumber), tx: l.transactionHash };
         feed.push(item);
         if (feed.length > 400) feed.shift();
-        bus.emit('msg', item);
+        fresh.push(item);
       }
       lastScanned = to;
+      for (const [key, block] of seen) if (block < to - OVERLAP * 2) seen.delete(key);
+      for (const item of fresh) bus.emit('msg', item);
     }
     keeper();
   }
@@ -355,6 +368,15 @@ export async function createChain(cfg) {
   return {
     chainId, pub, server, rpc, bus, feed, tickets, events,
     head: () => head,
+    /** Etkinligin surumu: durumunu degistiren her olayda artar. */
+    version: (id) => events.get(String(id))?.seq,
+    organizersVersion: () => organizersVersion,
+    /** Siradaki'den, bilet listesiyle AYNI bloktan okur. Dugum o blogu henuz gormediyse son bloktan okur. */
+    read: async (functionName, args) => {
+      const q = { address: cfg.siradaki, abi: ABI.Siradaki, functionName, args };
+      const blockNumber = BigInt(lastScanned);
+      try { return await pub.readContract({ ...q, blockNumber }); } catch { return pub.readContract(q); }
+    },
     serverTx, prepare, relay, drawIfDue,
     /** Yeni kaydolan taze cuzdan: nonce 0 (bir RPC cagrisi tasarrufu; yanlissa relay hatasiyla temizlenir). */
     seedNonce: (a) => { if (!nonces.has(a.toLowerCase())) nonces.set(a.toLowerCase(), 0); },
