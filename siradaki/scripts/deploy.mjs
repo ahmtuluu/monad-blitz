@@ -2,7 +2,7 @@
 // Monad Reserve Balance: 10 MON altindaki cuzdan birkac blokta bir MON gonderebilir.
 // Bu yuzden her MON gonderiminden once 5 blok bekliyoruz.
 import { writeFileSync } from 'node:fs';
-import { createPublicClient, createWalletClient, custom, defineChain, parseEther, formatEther, encodeAbiParameters } from 'viem';
+import { createPublicClient, createWalletClient, custom, defineChain, parseEther, formatEther, encodeAbiParameters, encodeDeployData, encodeFunctionData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { createRpc } from '../server/chain.mjs';
 import { bytecode } from './export-abi.mjs';
@@ -44,24 +44,30 @@ const wait = async (hash, label) => {
   console.log(`  ✓ ${label}`);
   return r;
 };
+// Gas'i ucret alanlari OLMADAN tahmin ederiz: bazi uclar (dRPC) ucretli tahmini "gas exceeds provider limit" ile reddediyor.
+const gasFor = async (tx) => ((await pub.estimateGas({ account: deployer.address, ...tx })) * 115n) / 100n;
 const deploy = async (name, args) => {
-  const hash = await w.deployContract({ abi: abiAll[name], bytecode: bytecode(name), args });
+  const data = encodeDeployData({ abi: abiAll[name], bytecode: bytecode(name), args });
+  const hash = await w.sendTransaction({ data, gas: await gasFor({ data }) });
   const r = await wait(hash, `${name} deploy`);
   return r.contractAddress;
 };
-const call = async (address, name, functionName, args) =>
-  wait(await w.writeContract({ address, abi: abiAll[name], functionName, args }), `${name}.${functionName}`);
+const call = async (to, name, functionName, args) => {
+  const data = encodeFunctionData({ abi: abiAll[name], functionName, args });
+  return wait(await w.sendTransaction({ to, data, gas: await gasFor({ to, data }) }), `${name}.${functionName}`);
+};
 const waitBlocks = async (n) => {
   const target = (await pub.getBlockNumber()) + BigInt(n);
   while ((await pub.getBlockNumber()) < target) await new Promise((r) => setTimeout(r, 300));
 };
 const sendMon = async (to, value, label) => {
   await waitBlocks(5); // Reserve Balance
-  await wait(await w.sendTransaction({ to, value }), `${label}: ${formatEther(value)} MON`);
+  await wait(await w.sendTransaction({ to, value, gas: await gasFor({ to, value }) }), `${label}: ${formatEther(value)} MON`);
 };
 
 console.log('\nKontratlar:');
-const money = await deploy('TestTRY', [deployer.address]);
+// Yarida kalan deploy'da TestTRY'yi yeniden kullanmak icin: MONEY_ADDRESS=0x... npm run deploy
+const money = env.MONEY_ADDRESS || (await deploy('TestTRY', [deployer.address]));
 const masa = await deploy('KayitMasasi', [deployer.address, money, GAS_DROP, MONEY_DROP]);
 const siradaki = await deploy('Siradaki', [deployer.address, money, masa]);
 

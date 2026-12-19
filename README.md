@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Canlı site | `https://<SITE_ADRESI>` |
-| Siradaki kontratı (Monad testnet) | `<ADRES>` |
+| Siradaki kontratı (Monad testnet) | [`0xdbec149bac8482e2160502f1cca276e354820f8b`](https://testnet.monadvision.com/address/0xdbec149bac8482e2160502f1cca276e354820f8b) |
 | Ayrıntı, kurulum, adresler | [`siradaki/README.md`](siradaki/README.md) |
 | Teknik tasarım (v4) | [`SIRADAKI_BILET_TEKNIK_v4.md`](SIRADAKI_BILET_TEKNIK_v4.md) |
 

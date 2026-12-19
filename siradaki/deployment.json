@@ -1,0 +1,10 @@
+{
+  "chainId": 10143,
+  "rpc": "https://testnet-rpc.monad.xyz",
+  "siradaki": "0xdbec149bac8482e2160502f1cca276e354820f8b",
+  "masa": "0xa06f878d9261c09a8ce40b636ebe70a00c43bfaa",
+  "money": "0x844e87b560ef9800cd7ceedaa502d540a1e7c522",
+  "startBlock": 89501706,
+  "explorer": "https://testnet.monadvision.com",
+  "deployedAt": "2026-12-19T11:53:59.145Z"
+}

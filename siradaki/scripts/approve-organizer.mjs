@@ -18,6 +18,8 @@ const chain = defineChain({ id: dep.chainId, name: 'c', nativeCurrency: { name: 
 const transport = custom({ request: ({ method, params }) => rpc(method, params) });
 const pub = createPublicClient({ chain, transport, pollingInterval: 300 });
 const w = createWalletClient({ account: privateKeyToAccount(process.env.DEPLOYER_KEY), chain, transport });
-const hash = await w.writeContract({ address: dep.siradaki, abi: abiAll.Siradaki, functionName: 'setOrganizer', args: [who, true] });
+const call = { address: dep.siradaki, abi: abiAll.Siradaki, functionName: 'setOrganizer', args: [who, true] };
+const gas = ((await pub.estimateContractGas({ ...call, account: w.account.address })) * 115n) / 100n; // ucretsiz tahmin: bkz. deploy.mjs
+const hash = await w.writeContract({ ...call, gas });
 const r = await pub.waitForTransactionReceipt({ hash });
 console.log(r.status === 'success' ? `✓ ${who} artik organizator` : `✗ basarisiz: ${hash}`);

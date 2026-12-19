@@ -9,9 +9,9 @@ Monad Blitz Kayseri. Tasarım dokümanı: [`../SIRADAKI_BILET_TEKNIK_v4.md`](../
 |---|---|
 | Canlı site | `https://<SITE_ADRESI>` ← deploy sonrası doldurun |
 | Ağ | Monad testnet |
-| Siradaki (bilet) | `<ADRES>` |
-| KayitMasasi (kayıt + MON dağıtımı) | `<ADRES>` |
-| TestTRY (değersiz test parası) | `<ADRES>` |
+| Siradaki (bilet) | [`0xdbec149bac8482e2160502f1cca276e354820f8b`](https://testnet.monadvision.com/address/0xdbec149bac8482e2160502f1cca276e354820f8b) |
+| KayitMasasi (kayıt + MON dağıtımı) | [`0xa06f878d9261c09a8ce40b636ebe70a00c43bfaa`](https://testnet.monadvision.com/address/0xa06f878d9261c09a8ce40b636ebe70a00c43bfaa) |
+| TestTRY (değersiz test parası) | [`0x844e87b560ef9800cd7ceedaa502d540a1e7c522`](https://testnet.monadvision.com/address/0x844e87b560ef9800cd7ceedaa502d540a1e7c522) |
 
 ## Nasıl çalışır?
 
