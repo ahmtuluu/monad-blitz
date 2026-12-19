@@ -7,7 +7,7 @@ Monad Blitz Kayseri. Tasarım dokümanı: [`../SIRADAKI_BILET_TEKNIK_v4.md`](../
 
 | | |
 |---|---|
-| Canlı site | `https://<SITE_ADRESI>` ← deploy sonrası doldurun |
+| Canlı site | https://siradaki-production-a8a01700.up.railway.app |
 | Ağ | Monad testnet |
 | Siradaki (bilet) | [`0xdbec149bac8482e2160502f1cca276e354820f8b`](https://testnet.monadvision.com/address/0xdbec149bac8482e2160502f1cca276e354820f8b) |
 | KayitMasasi (kayıt + MON dağıtımı) | [`0xa06f878d9261c09a8ce40b636ebe70a00c43bfaa`](https://testnet.monadvision.com/address/0xa06f878d9261c09a8ce40b636ebe70a00c43bfaa) |
@@ -102,7 +102,7 @@ Yerelde denemek için: `anvil --block-time 0.3` açın, `.env`'de `RPC_URL=http:
 | 5 kişi aynı anda bırakır (kalabalık sıra) | 5/5, sıranın ilk 5'i aldı, ~0,3 sn |
 | Uçtan uca senaryo | 33/33 kontrol |
 
-Testnet ölçümü henüz yapılmadı: ilk iş bir tam prova.
+**Monad testnet, canlı site (2 cüzdan):** işlemler 0,9–1,5 sn, bırakma → kura → yeni sahip 32 sn. Çok telefonlu testnet ölçümü henüz yapılmadı.
 
 ## Sınırlar (dürüstçe)
 
