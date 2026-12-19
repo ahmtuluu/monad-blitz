@@ -24,6 +24,32 @@ const chain = await createChain({
 });
 console.log(`Zincir ${chain.chainId} | sunucu ${chain.server.address} | RPC ${rpcUrls.join(', ')}`);
 
+// ------------------------------------------------------------------ MON havuzu korumasi
+const PROD = env.NODE_ENV === 'production';
+const REGISTER_CODE = (env.REGISTER_CODE || '').trim();
+const MAX_PER_HOUR = Number(env.REGISTER_MAX_PER_HOUR || 60);
+if (!REGISTER_CODE) {
+  console.warn(PROD
+    ? '!! REGISTER_CODE bos: canlida yeni kayitlar KAPALI. Ortam degiskenini girip yeniden baslatin.'
+    : '!  REGISTER_CODE bos: herkes kodsuz kayit olabilir (canlida kabul edilmez).');
+}
+/** Kayan pencere sayaci: pencere icinde en cok max kayit. */
+function limiter(max, windowMs) {
+  const hits = new Map();
+  const recent = (key) => {
+    const list = (hits.get(key) || []).filter((t) => Date.now() - t < windowMs);
+    if (list.length) hits.set(key, list); else hits.delete(key);
+    return list;
+  };
+  return {
+    full: (key) => recent(key).length >= max,
+    add: (key) => { hits.set(key, [...recent(key), Date.now()]); },
+    undo: (key) => { hits.get(key)?.pop(); },
+  };
+}
+const registrations = limiter(MAX_PER_HOUR, 3600_000); // toplam: salon ayni IP'den cikabilir
+const wrongCodes = limiter(50, 600_000); // IP basina 10 dakikada 50 yanlis kod
+
 // ------------------------------------------------------------------ takma ad + simge (zincire yazilmaz)
 const DATA_DIR = new URL('../data/', import.meta.url);
 mkdirSync(DATA_DIR, { recursive: true });
@@ -67,6 +93,7 @@ async function signedBy(address, message, signature) {
 
 // ------------------------------------------------------------------ uygulama
 const app = express();
+app.set('trust proxy', Number(env.TRUST_PROXY ?? (PROD ? 1 : 0))); // Railway/Render vekilinin arkasinda gercek IP
 app.use(express.json({ limit: '32kb' }));
 const wrap = (fn) => (req, res) => fn(req, res).catch((e) => res.status(400).json({ ok: false, error: e.message || String(e) }));
 const addr = (a) => {
@@ -81,7 +108,7 @@ app.get('/api/config', (req, res) => {
     masa: deployment.masa,
     money: deployment.money,
     explorer: deployment.explorer || env.EXPLORER_URL || '',
-    registerCodeRequired: Boolean(env.REGISTER_CODE),
+    registerCodeRequired: Boolean(REGISTER_CODE) || PROD,
     windowBlocks: 60,
     drawWindow: 100,
     blockMs: Number(env.BLOCK_MS || 300),
@@ -94,7 +121,14 @@ app.post('/api/register', wrap(async (req, res) => {
   const nick = cleanNick(req.body.nick);
   const icon = Math.max(0, Math.min(47, Number(req.body.icon) | 0));
   if (nick.length < 2) throw new Error('Takma ad en az 2 karakter');
-  if (env.REGISTER_CODE && String(req.body.code || '').trim() !== env.REGISTER_CODE) throw new Error('Kayit kodu yanlis');
+  if (PROD && !REGISTER_CODE) throw new Error('Kayit kapali: sunucuda REGISTER_CODE ayarlanmamis');
+  if (REGISTER_CODE) {
+    if (wrongCodes.full(req.ip)) throw new Error('Cok fazla yanlis kod denendi, 10 dakika sonra tekrar deneyin');
+    if (String(req.body.code || '').trim() !== REGISTER_CODE) {
+      wrongCodes.add(req.ip);
+      throw new Error('Kayit kodu yanlis');
+    }
+  }
   const message = registerMessage({ chainId: chain.chainId, siradaki: deployment.siradaki, address, nick, icon });
   if (!(await signedBy(address, message, req.body.sig))) throw new Error('Imza gecersiz');
   // Profil bir kez yazilir, degismez: yoksa bilet satan kisi kendini alici gibi gosterebilir (v4 Bolum 12, T4).
@@ -108,7 +142,9 @@ app.post('/api/register', wrap(async (req, res) => {
   };
   const registered = await chain.pub.readContract({ address: deployment.masa, abi: abi.KayitMasasi, functionName: 'registered', args: [address] });
   if (registered) return res.json({ ok: true, already: true, profile: saveProfile() });
-  const r = await enqueueRegistration(address);
+  if (registrations.full('all')) throw new Error('Saatlik kayit siniri doldu, ekibe haber verin');
+  registrations.add('all');
+  const r = await enqueueRegistration(address).catch((e) => { registrations.undo('all'); throw e; });
   if (r.status !== 'success') throw new Error('Kayit islemi zincirde basarisiz oldu, tekrar deneyin');
   const profile = saveProfile();
   if ((await chain.pub.getTransactionCount({ address })) === 0) chain.seedNonce(address);
