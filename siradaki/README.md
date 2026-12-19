@@ -71,12 +71,13 @@ BASE_URL=http://localhost:8787 npm run e2e      # uçtan uca: yalnızca sunucu A
 BASE_URL=http://localhost:8787 N=40 node --env-file=.env scripts/load.mjs   # 40 telefon aynı anda
 ```
 
-Yerelde denemek için: `anvil --block-time 0.3` açın, `.env`'de `RPC_URL=http://127.0.0.1:8545` ve anvil'in test anahtarlarını kullanın.
+Yerelde denemek için: `anvil --block-time 0.3` açın, `.env`'de `RPC_URL=http://127.0.0.1:8545`, `RPC_URLS=` (boş), `REGISTER_MAX_PER_HOUR=10000` ve anvil'in test anahtarlarını kullanın.
 
 ### Canlı site (Railway / Render)
 
 - Kök dizin: `siradaki`, Dockerfile otomatik bulunur.
-- Ortam değişkenleri: `SERVER_KEY`, `RPC_URLS` (virgülle yedekli), isteğe bağlı `REGISTER_CODE`, `EXPLORER_URL`.
+- Ortam değişkenleri: `SERVER_KEY`, `RPC_URLS` (virgülle, en az iki adres), `REGISTER_CODE` (**zorunlu**, boşsa canlıda kayıt kapalıdır), isteğe bağlı `REGISTER_MAX_PER_HOUR` (varsayılan 60).
+- `/app/data` yoluna kalıcı disk (volume) bağlayın: takma adlar orada. Bağlanmazsa her yayında silinir.
 - **Tek kopya** çalıştırın: sunucu kendi nonce sırasını tutar.
 - Kamera (QR okuyucu) HTTPS ister; Railway/Render bunu verir.
 
@@ -99,7 +100,7 @@ Yerelde denemek için: `anvil --block-time 0.3` açın, `.env`'de `RPC_URL=http:
 | 40 telefon aynı anda "al" (kapasite 20) | 20 bilet, 20 `SoldOut`, fazla satış yok; p50 ~8,5 sn (RPC sınırı) |
 | 20 kişi aynı anda sıraya | 20/20, ~3 sn |
 | 5 kişi aynı anda bırakır (kalabalık sıra) | 5/5, sıranın ilk 5'i aldı, ~0,3 sn |
-| Uçtan uca senaryo | 28/28 kontrol |
+| Uçtan uca senaryo | 33/33 kontrol |
 
 Testnet ölçümü henüz yapılmadı: ilk iş bir tam prova.
 

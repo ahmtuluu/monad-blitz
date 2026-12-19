@@ -7,7 +7,12 @@ import { createChain, abi } from './chain.mjs';
 import { attemptMessage, cleanNick, registerMessage } from '../shared/messages.mjs';
 
 const env = process.env;
-const deployment = JSON.parse(readFileSync(new URL('../deployment.json', import.meta.url)));
+const DEPLOYMENT = new URL('../deployment.json', import.meta.url);
+if (!existsSync(DEPLOYMENT)) {
+  console.error('deployment.json yok. Once: npm run deploy');
+  process.exit(1);
+}
+const deployment = JSON.parse(readFileSync(DEPLOYMENT));
 const rpcUrls = (env.RPC_URLS || env.RPC_URL || deployment.rpc || '').split(',').map((s) => s.trim()).filter(Boolean);
 if (!rpcUrls.length) {
   console.error('RPC adresi yok. RPC_URLS ortam degiskenini girin.');

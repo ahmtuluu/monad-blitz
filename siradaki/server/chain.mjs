@@ -292,12 +292,13 @@ export async function createChain(cfg) {
     if (name === 'OrganizerSet') organizersVersion++;
     switch (name) {
       case 'EventCreated': events.set(String(a.eventId), { name: a.name, organizer: a.organizer, drawBlock: 0, seq: 1 }); break;
-      case 'Bought': tickets.set(String(a.tokenId), { eventId: String(a.eventId), owner: a.buyer, invite: false, used: false, returned: false }); break;
-      case 'Invited': tickets.set(String(a.tokenId), { eventId: String(a.eventId), owner: a.to, invite: true, used: false, returned: false }); break;
+      case 'Bought': tickets.set(String(a.tokenId), { eventId: String(a.eventId), owner: a.buyer, invite: false, used: false, returned: false, refunded: false }); break;
+      case 'Invited': tickets.set(String(a.tokenId), { eventId: String(a.eventId), owner: a.to, invite: true, used: false, returned: false, refunded: false }); break;
       case 'Returned': if (t(a.tokenId)) t(a.tokenId).returned = true; break;
       case 'ReturnCancelled': if (t(a.tokenId)) t(a.tokenId).returned = false; break;
       case 'Swapped': if (t(a.tokenId)) Object.assign(t(a.tokenId), { owner: a.buyer, returned: false }); break;
       case 'Redeemed': if (t(a.tokenId)) t(a.tokenId).used = true; break;
+      case 'Refunded': if (t(a.tokenId)) t(a.tokenId).refunded = true; break;
       case 'DrawScheduled': case 'DrawRescheduled': if (events.get(String(a.eventId))) events.get(String(a.eventId)).drawBlock = Number(a.drawBlock); break;
       case 'Drawn': case 'DoorsOpened': case 'EventCancelled': case 'QueueLeft': case 'Swapped_': break;
     }

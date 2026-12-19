@@ -136,13 +136,13 @@ export function Phone() {
                 <b>{queuePos + 1}.</b> sıradasın
                 <small>{ev.poolCount > 0 ? 'Bırakılan bilet için kuradasın' : ev.queue.length >= 3 ? 'Biri bırakırsa baştaki alır' : 'Biri bırakırsa kura çekilir'}</small>
               </div>
-              <button className="btn ghost" disabled={!!busy} onClick={() => run('leave', 'leaveQueue', [BigInt(ev.id)], 'Sıradan çıktın, paran döndü')}>
+              <button className="btn ghost" disabled={!!busy} onClick={() => run('leave', 'leaveQueue', [BigInt(ev.id)], (e) => (e.includes('QueueLeft') ? 'Sıradan çıktın, paran döndü' : '🎉 Çıkarken kurayı kazandın, bilet senin'))}>
                 Sıradan çık
               </button>
             </>
           )}
           {ticket && !ticket.invite && !ticket.used && !ticket.returned && ev.status === 'Sale' && (
-            <button className="btn" disabled={!!busy} onClick={() => run('return', 'returnTicket', [BigInt(ticket.id)], crowded ? 'Bilet sıradakine geçti, paran geldi' : 'Bilet havuzda')}>
+            <button className="btn" disabled={!!busy} onClick={() => run('return', 'returnTicket', [BigInt(ticket.id)], (e) => (e.includes('Returned') ? 'Bilet havuzda' : 'Bilet sıradakine geçti, paran geldi'))}>
               Bileti bırak · {crowded ? 'sıradaki hemen alır' : 'kura ile satılır'}
             </button>
           )}
@@ -155,7 +155,7 @@ export function Phone() {
           {ticket && !ticket.used && ev.status === 'Open' && (
             <button className="btn primary big" onClick={() => setScan(true)}>📷 Kapıdaki kodu okut</button>
           )}
-          {ev.status === 'Cancelled' && ticket && !ticket.invite && (
+          {ev.status === 'Cancelled' && ticket && !ticket.invite && !ticket.refunded && (
             <button className="btn primary" disabled={!!busy} onClick={() => run('refund', 'claimRefund', [BigInt(ticket.id)], 'Paran iade edildi')}>Paramı geri al</button>
           )}
         </section>
@@ -197,13 +197,14 @@ function involvement(e: EventState, my: string) {
 }
 
 function TicketCard({ ev, ticket, head, profile, entered }: {
-  ev: EventState; ticket: { id: string; invite: boolean; used: boolean; returned: boolean }; head: number;
+  ev: EventState; ticket: { id: string; invite: boolean; used: boolean; returned: boolean; refunded: boolean }; head: number;
   profile: { nick: string; icon: number }; entered: number | null;
 }) {
   const [now, setNow] = useState(Date.now());
+  const inPool = ticket.returned && ev.status === 'Sale'; // kapilar acilinca havuz kapanir, sahibi girebilir
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 100); return () => clearInterval(t); }, []);
   return (
-    <section className={`ticket ${ticket.used || entered ? 'used' : ''} ${ticket.returned ? 'returned' : ''}`}>
+    <section className={`ticket ${ticket.used || entered ? 'used' : ''} ${inPool || ev.status === 'Cancelled' ? 'returned' : ''}`}>
       <div className="ticket-shine" />
       <div className="ticket-top">
         <span>{ticket.invite ? 'DAVETİYE' : 'BİLET'} #{ticket.id}</span>
@@ -214,7 +215,7 @@ function TicketCard({ ev, ticket, head, profile, entered }: {
         <b>{profile.nick}</b>
       </div>
       <div className="ticket-live">
-        {ticket.used || entered ? '✓ İÇERİDE' : ticket.returned ? 'HAVUZDA · satılmayı bekliyor' : (
+        {ticket.used || entered ? '✓ İÇERİDE' : inPool ? 'HAVUZDA · satılmayı bekliyor' : ev.status === 'Cancelled' ? (ticket.refunded ? 'İPTAL · paran iade edildi' : 'ETKİNLİK İPTAL') : ticket.returned && ev.status === 'Open' ? 'SATILMADI · kapıdan girebilirsin' : (
           <>blok {head.toLocaleString('tr-TR')} · {new Date(now).toLocaleTimeString('tr-TR')}.{String(now % 1000).padStart(3, '0').slice(0, 1)}</>
         )}
       </div>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { api, drawOverdue, useConfig, useEvents, useHead, useProfiles, useStream, pickEvent, ICONS, lc, short, tl, STATUS_TR, type Profile, type StreamMsg } from './lib';
 
-interface FeedItem { id: number; icon: string; text: string; tone: string; tx?: string; block?: number }
+interface FeedLine { icon: string; text: string; tone: string }
 
 /** Sahne / projeksiyon: sira, havuz, kura geri sayimi, kura animasyonu, canli zincir akisi. */
 export function Stage() {
@@ -12,13 +12,20 @@ export function Stage() {
   const { list, ready } = useEvents();
   const wanted = new URLSearchParams(location.hash.split('?')[1] || '').get('e');
   const ev = pickEvent(list, wanted);
-  const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [feed, setFeed] = useState<StreamMsg[]>([]);
   const [blocked, setBlocked] = useState(0);
   const [drawing, setDrawing] = useState(false);
   const [draw, setDraw] = useState<{ cands: string[]; winner: string; started: number } | null>(null);
   const [swap, setSwap] = useState<{ seller: string; buyer: string; instant: boolean } | null>(null);
   const lastQueue = useRef<string[]>([]);
   const n = useRef(0);
+  useEffect(() => {
+    // sahne yenilenince akis bos baslamasin; canli gelenlerle cakisan kayitlar id ile ayiklanir
+    api<StreamMsg[]>('/api/feed').then((old) => setFeed((f) => {
+      const ids = new Set(f.map((m) => m.id));
+      return [...f, ...old.reverse().filter((m) => !ids.has(m.id))];
+    })).catch(() => {});
+  }, []);
   if (ev) lastQueue.current = ev.queue.length ? ev.queue : lastQueue.current;
 
   const who = (a?: string) => {
@@ -26,43 +33,46 @@ export function Stage() {
     return p ? `${ICONS[p.icon]} ${p.nick}` : short(a || '0x0000000000');
   };
 
-  const push = (icon: string, text: string, tone = '', tx?: string, block?: number) =>
-    setFeed((f) => [{ id: ++n.current, icon, text, tone, tx, block }, ...f].slice(0, 14));
+  const line = (m: StreamMsg): FeedLine | null => {
+    const L = (icon: string, text: string, tone = ''): FeedLine => ({ icon, text, tone });
+    if (m.type === 'rejected') {
+      if (m.error === 'TransferDisabled') return L('⛔', `${who(m.from)} bileti elden satmaya çalıştı: TransferDisabled`, 'bad');
+      if (m.fn === 'redeem') return L('⛔', `${who(m.from)} kapıda geri çevrildi: ${m.error}`, 'bad');
+      return null;
+    }
+    const a = m.args;
+    if (ev && a.eventId !== undefined && a.eventId !== ev.id) return null;
+    switch (m.name) {
+      case 'Registered': return L('👋', `${who(a.user)} katıldı`, 'dim');
+      case 'Bought': return L('🎟️', `${who(a.buyer)} bilet aldı · ${tl(a.price)}`);
+      case 'Invited': return L('✉️', `${who(a.to)} davetiye aldı (kota)`);
+      case 'QueueJoined': return L('⏳', `${who(a.user)} sıraya girdi · ${a.queueLength}. sırada`, 'dim');
+      case 'QueueLeft': return L('↩️', `${who(a.user)} sıradan çıktı, parası döndü`, 'dim');
+      case 'Returned': return L('🔁', `${who(a.seller)} biletini bıraktı`);
+      case 'DrawScheduled': case 'DrawRescheduled': return L('🎲', `Kura blok ${a.drawBlock}'de çekilecek`, 'accent');
+      case 'Drawn': return L('🎉', `Kurayı ${who(a.winner)} kazandı · ${a.candidates} aday`, 'accent');
+      case 'Swapped': return L('⇄', `${who(a.seller)} → ${who(a.buyer)} · bilet ve ${tl(a.price)} tek işlemde${a.instant ? ' · sıranın başına' : ''}`, 'good');
+      case 'DoorsOpened': return L('🚪', 'Kapılar açıldı, satış kapandı', 'accent');
+      case 'Redeemed': return L('✅', `${who(a.holder)} içeri girdi`, 'good');
+      case 'Refunded': return L('↩️', `${who(a.to)} parasını geri aldı`, 'dim');
+      case 'EventCancelled': return L('🛑', 'Etkinlik iptal edildi, herkes parasını geri alabilir', 'bad');
+      case 'Withdrawn': return L('💰', `Organizatör ${tl(a.amount)} çekti`);
+    }
+    return null;
+  };
 
   useStream((m: StreamMsg) => {
+    if (m.type !== 'log' && m.type !== 'rejected') return;
+    const item = m.type === 'log' ? m : { ...m, id: `r${++n.current}` };
+    setFeed((f) => (f.some((x) => x.id === item.id) ? f : [item, ...f].slice(0, 200)));
     if (m.type === 'rejected') {
-      if (m.error === 'TransferDisabled') {
-        setBlocked((b) => b + 1);
-        push('⛔', `${who(m.from)} bileti elden satmaya çalıştı: TransferDisabled`, 'bad');
-      } else if (m.fn === 'redeem') {
-        push('⛔', `${who(m.from)} kapıda geri çevrildi: ${m.error}`, 'bad');
-      }
+      if (m.error === 'TransferDisabled') setBlocked((b) => b + 1);
       return;
     }
-    if (m.type !== 'log') return;
-    if (ev && m.args.eventId !== undefined && m.args.eventId !== ev.id) return;
     const a = m.args;
-    switch (m.name) {
-      case 'Registered': push('👋', `${who(a.user)} katıldı`, 'dim', m.tx, m.block); break;
-      case 'Bought': push('🎟️', `${who(a.buyer)} bilet aldı · ${tl(a.price)}`, '', m.tx, m.block); break;
-      case 'Invited': push('✉️', `${who(a.to)} davetiye aldı (kota)`, '', m.tx, m.block); break;
-      case 'QueueJoined': push('⏳', `${who(a.user)} sıraya girdi · ${a.queueLength}. sırada`, 'dim', m.tx, m.block); break;
-      case 'QueueLeft': push('↩️', `${who(a.user)} sıradan çıktı, parası döndü`, 'dim', m.tx, m.block); break;
-      case 'Returned': push('🔁', `${who(a.seller)} biletini bıraktı`, '', m.tx, m.block); break;
-      case 'DrawScheduled': push('🎲', `Kura blok ${a.drawBlock}'de çekilecek`, 'accent', m.tx, m.block); break;
-      case 'Drawn':
-        setDraw({ cands: lastQueue.current.length ? lastQueue.current : [a.winner], winner: a.winner, started: Date.now() });
-        push('🎉', `Kurayı ${who(a.winner)} kazandı · ${a.candidates} aday`, 'accent', m.tx, m.block);
-        break;
-      case 'Swapped':
-        if (a.instant) setSwap({ seller: a.seller, buyer: a.buyer, instant: true });
-        push('⇄', `${who(a.seller)} → ${who(a.buyer)} · bilet ve ${tl(a.price)} tek işlemde${a.instant ? ' · sıranın başına' : ''}`, 'good', m.tx, m.block);
-        break;
-      case 'DoorsOpened': push('🚪', 'Kapılar açıldı, satış kapandı', 'accent', m.tx, m.block); break;
-      case 'Redeemed': push('✅', `${who(a.holder)} içeri girdi`, 'good', m.tx, m.block); break;
-      case 'EventCancelled': push('🛑', 'Etkinlik iptal edildi, herkes parasını geri alabilir', 'bad', m.tx, m.block); break;
-      case 'Withdrawn': push('💰', `Organizatör ${tl(a.amount)} çekti`, '', m.tx, m.block); break;
-    }
+    if (ev && a.eventId !== undefined && a.eventId !== ev.id) return;
+    if (m.name === 'Drawn') setDraw({ cands: lastQueue.current.length ? lastQueue.current : [a.winner], winner: a.winner, started: Date.now() });
+    if (m.name === 'Swapped' && a.instant) setSwap({ seller: a.seller, buyer: a.buyer, instant: true });
   });
 
   const joinUrl = wanted ? `${location.origin}/#/?e=${wanted}` : `${location.origin}/`;
@@ -102,7 +112,7 @@ export function Stage() {
               const t = ev.tickets[i];
               const p = t && profiles[lc(t.owner)];
               return (
-                <div key={i} className={`seat ${t ? (t.used ? 'in' : t.returned ? 'ret' : 'sold') : ''} ${i >= ev.capacity - ev.quota && !t ? 'quota' : ''}`}>
+                <div key={i} className={`seat ${t ? (t.used ? 'in' : t.returned && ev.status === 'Sale' ? 'ret' : 'sold') : ''} ${i >= ev.capacity - ev.quota && !t ? 'quota' : ''}`}>
                   {p ? ICONS[p.icon] : t ? '🎟️' : ''}
                 </div>
               );
@@ -124,10 +134,10 @@ export function Stage() {
             ))}
             {!ev.queue.length && <li className="empty">Sıra boş</li>}
           </ol>
-          <h3>Bırakılan biletler <small>{ev.poolCount}</small></h3>
+          <h3>Bırakılan biletler <small>{ev.status === 'Sale' ? ev.poolCount : 0}</small></h3>
           <div className="pool">
-            {ev.tickets.filter((t) => t.returned).map((t) => <span key={t.id} className="pool-t">#{t.id} {who(t.owner)}</span>)}
-            {!ev.poolCount && <span className="empty">—</span>}
+            {ev.status === 'Sale' && ev.tickets.filter((t) => t.returned).map((t) => <span key={t.id} className="pool-t">#{t.id} {who(t.owner)}</span>)}
+            {(!ev.poolCount || ev.status !== 'Sale') && <span className="empty">—</span>}
           </div>
           {ev.drawBlock > 0 && (
             <div className="countdown big">
@@ -150,11 +160,11 @@ export function Stage() {
         <section className="panel feed">
           <h3>Zincirde şimdi</h3>
           <ul>
-            {feed.map((f) => (
-              <li key={f.id} className={f.tone}>
-                <span className="fi">{f.icon}</span>
-                <span className="ft">{f.text}</span>
-                {f.tx && cfg.explorer ? <a href={`${cfg.explorer}/tx/${f.tx}`} target="_blank" rel="noreferrer">#{f.block}</a> : f.block ? <small>#{f.block}</small> : null}
+            {feed.map((m) => ({ m, l: line(m) })).filter((x) => x.l).slice(0, 14).map(({ m, l }) => (
+              <li key={m.id} className={l!.tone}>
+                <span className="fi">{l!.icon}</span>
+                <span className="ft">{l!.text}</span>
+                {m.tx && cfg.explorer ? <a href={`${cfg.explorer}/tx/${m.tx}`} target="_blank" rel="noreferrer">#{m.block}</a> : m.block ? <small>#{m.block}</small> : null}
               </li>
             ))}
           </ul>

@@ -19,6 +19,9 @@ export function Gate() {
   const [flash, setFlash] = useState<{ holder: string } | null>(null);
   const headRef = useRef(head);
   headRef.current = head;
+  const headAt = useRef(Date.now()); // blogun en son ilerledigi an
+  useEffect(() => { headAt.current = Date.now(); }, [head]);
+  const stalled = () => Date.now() - headAt.current > 10_000;
 
   useEffect(() => {
     if (!ev) return;
@@ -33,7 +36,7 @@ export function Gate() {
     let alive = true;
     const sign = async () => {
       const b = Math.max(1, headRef.current - 1);
-      if (!headRef.current) return;
+      if (!headRef.current || stalled()) return;
       const digest = keccak256(encodeAbiParameters(
         [{ type: 'address' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint64' }],
         [cfg.siradaki as Hex, BigInt(cfg.chainId), BigInt(ev.id), BigInt(b)],
@@ -79,9 +82,10 @@ export function Gate() {
         </div>
       )}
       {ev.status !== 'Open' && <div className="card warn">Kapılar henüz açılmadı: kod okutulursa geri çevrilir.</div>}
+      {stalled() && <div className="card warn">Bağlantı koptu: zincir 10 saniyedir ilerlemiyor. Gösterilen kod eskimiş olabilir, interneti kontrol edin.</div>}
       <div className="gate-main">
         <div className="qr-wrap">
-          {qr && <img src={qr} alt="kapı kodu" />}
+          {qr && <img src={qr} alt="kapı kodu" style={stalled() ? { opacity: 0.1 } : undefined} />}
           <div className="qr-timer"><div style={{ width: `${(1 - age / 5) * 100}%` }} /></div>
           <small>Kod 5 sn'de bir yenilenir · 60 blok (~18 sn) geçerli · blok {head}</small>
         </div>
