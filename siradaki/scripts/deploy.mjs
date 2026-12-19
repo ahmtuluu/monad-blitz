@@ -77,7 +77,10 @@ await sendMon(masa, POOL_MON, 'KayitMasasi havuzu');
 await sendMon(server.address, SERVER_MON, 'Sunucu cuzdani');
 
 const explorer = env.EXPLORER_URL || (chainId === 10143 ? 'https://testnet.monadvision.com' : '');
-const out = { chainId, rpc: RPC, siradaki, masa, money, startBlock, explorer, deployedAt: new Date().toISOString() };
+// deployment.json herkese acik depoya girer: RPC_URL icindeki ozel anahtar ASLA yazilmaz.
+const isLocal = ['127.0.0.1', 'localhost'].includes(new URL(RPC).hostname);
+const publicRpc = env.PUBLIC_RPC_URL || (isLocal ? RPC : chainId === 10143 ? 'https://testnet-rpc.monad.xyz' : '');
+const out = { chainId, rpc: publicRpc, siradaki, masa, money, startBlock, explorer, deployedAt: new Date().toISOString() };
 writeFileSync(new URL('../deployment.json', import.meta.url), JSON.stringify(out, null, 2) + '\n');
 console.log('\ndeployment.json yazildi:', out);
 

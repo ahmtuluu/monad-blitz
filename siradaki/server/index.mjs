@@ -8,7 +8,11 @@ import { attemptMessage, cleanNick, registerMessage } from '../shared/messages.m
 
 const env = process.env;
 const deployment = JSON.parse(readFileSync(new URL('../deployment.json', import.meta.url)));
-const rpcUrls = (env.RPC_URLS || env.RPC_URL || deployment.rpc).split(',').map((s) => s.trim()).filter(Boolean);
+const rpcUrls = (env.RPC_URLS || env.RPC_URL || deployment.rpc || '').split(',').map((s) => s.trim()).filter(Boolean);
+if (!rpcUrls.length) {
+  console.error('RPC adresi yok. RPC_URLS ortam degiskenini girin.');
+  process.exit(1);
+}
 if (!env.SERVER_KEY) {
   console.error('SERVER_KEY yok. Once: npm run keys');
   process.exit(1);
@@ -22,7 +26,8 @@ const chain = await createChain({
   masa: deployment.masa,
   pollMs: Number(env.POLL_MS || 700),
 });
-console.log(`Zincir ${chain.chainId} | sunucu ${chain.server.address} | RPC ${rpcUrls.join(', ')}`);
+console.log(`Zincir ${chain.chainId} | sunucu ${chain.server.address} | RPC ${rpcUrls.map((u) => new URL(u).host).join(', ')}`); // yol/anahtar yazilmaz
+if (rpcUrls.length < 2) console.warn('!  Tek RPC adresi var, yedek yok. Canlida RPC_URLS icine en az iki adres yazin.');
 
 // ------------------------------------------------------------------ MON havuzu korumasi
 const PROD = env.NODE_ENV === 'production';
