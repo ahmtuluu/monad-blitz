@@ -60,6 +60,12 @@ const ERRORS: Record<string, string> = {
 };
 export const explain = (e: string) => ERRORS[e] || e;
 
+/** Kapi QR'i: SRD|etkinlik|blok|imza. Bozuksa null. */
+export function parseGateCode(text: string) {
+  const m = /^SRD\|(\d{1,18})\|(\d{1,18})\|(0x[0-9a-fA-F]{130})$/.exec(text.trim());
+  return m ? { eventId: m[1], block: BigInt(m[2]), sig: m[3] as Hex } : null;
+}
+
 // ------------------------------------------------------------------ API
 export async function api<T = any>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});

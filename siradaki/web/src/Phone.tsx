@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   api, sendTx, useWallet, useConfig, useEvents, useHead, useProfiles, useStream, pickEvent, explain, tl, lc, short,
-  ICONS, STATUS_TR, txLink, type TxResult, type EventState,
+  ICONS, STATUS_TR, txLink, parseGateCode, type TxResult, type EventState,
 } from './lib';
 import { Scanner } from './Scanner';
 
@@ -56,9 +56,10 @@ export function Phone() {
 
   const onCode = async (text: string) => {
     setScan(false);
-    const [, eId, block, sig] = text.split('|');
-    if (!ticket || eId !== ev?.id) { setToast({ ok: false, text: 'Bu kod başka bir etkinliğin.' }); return; }
-    const r = await run('redeem', 'redeem', [BigInt(ticket.id), BigInt(block), sig], 'Kapıdan geçtin');
+    const code = parseGateCode(text);
+    if (!code) { setToast({ ok: false, text: 'Kod okunamadı. Tekrar dene.' }); return; }
+    if (!ticket || code.eventId !== ev?.id) { setToast({ ok: false, text: 'Bu kod başka bir etkinliğin.' }); return; }
+    const r = await run('redeem', 'redeem', [BigInt(ticket.id), code.block, code.sig], 'Kapıdan geçtin');
     if (r?.ok) setEntered(Date.now());
   };
 

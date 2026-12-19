@@ -5,6 +5,8 @@ import jsQR from 'jsqr';
 export function Scanner({ onCode, onClose }: { onCode: (text: string) => void; onClose: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [err, setErr] = useState('');
+  const cb = useRef(onCode); // ust bilesen her blokta yeniden cizilir; kamera yalnizca bir kez acilmali
+  cb.current = onCode;
   useEffect(() => {
     let stream: MediaStream | null = null;
     let raf = 0;
@@ -13,7 +15,9 @@ export function Scanner({ onCode, onClose }: { onCode: (text: string) => void; o
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        if (done) { s.getTracks().forEach((t) => t.stop()); return; } // izin beklerken kapatildi
+        stream = s;
         const v = video.current!;
         v.srcObject = stream;
         await v.play();
@@ -28,7 +32,7 @@ export function Scanner({ onCode, onClose }: { onCode: (text: string) => void; o
             const code = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
             if (code?.data?.startsWith('SRD|')) {
               done = true;
-              onCode(code.data);
+              cb.current(code.data);
               return;
             }
           }
@@ -46,7 +50,7 @@ export function Scanner({ onCode, onClose }: { onCode: (text: string) => void; o
       cancelAnimationFrame(raf);
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [onCode]);
+  }, []);
   return (
     <div className="scanner">
       <video ref={video} playsInline muted />
