@@ -1,0 +1,38 @@
+{
+  "name": "siradaki",
+  "private": true,
+  "type": "module",
+  "description": "Satici aliciyi secemez, fiyati degistiremez. Monad Blitz.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "keys": "node scripts/keys.mjs",
+    "contracts:build": "cd contracts && forge build && cd .. && node scripts/export-abi.mjs",
+    "contracts:test": "cd contracts && forge test",
+    "deploy": "npm run contracts:build && node --env-file=.env scripts/deploy.mjs",
+    "approve-organizer": "node --env-file=.env scripts/approve-organizer.mjs",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "dev": "node --env-file-if-exists=.env --watch server/index.mjs",
+    "dev:web": "vite",
+    "typecheck": "tsc --noEmit -p web",
+    "e2e": "node --env-file=.env scripts/e2e.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "viem": "^2.21.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsqr": "^1.4.0",
+    "qrcode": "^1.5.4",
+    "@types/qrcode": "^1.5.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}

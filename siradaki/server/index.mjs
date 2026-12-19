@@ -1,0 +1,202 @@
+// Siradaki sunucusu: API + SSE + on yuzu ayni adresten yayinlar. TEK KOPYA calismalidir (nonce sirasi).
+import express from 'express';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { isAddress, getAddress } from 'viem';
+import { createChain, abi } from './chain.mjs';
+
+const env = process.env;
+const deployment = JSON.parse(readFileSync(new URL('../deployment.json', import.meta.url)));
+const rpcUrls = (env.RPC_URLS || env.RPC_URL || deployment.rpc).split(',').map((s) => s.trim()).filter(Boolean);
+if (!env.SERVER_KEY) {
+  console.error('SERVER_KEY yok. Once: npm run keys');
+  process.exit(1);
+}
+
+const chain = await createChain({
+  rpcUrls,
+  rps: Number(env.RPC_RPS || 16),
+  serverKey: env.SERVER_KEY,
+  siradaki: deployment.siradaki,
+  masa: deployment.masa,
+  startBlock: deployment.startBlock,
+  pollMs: Number(env.POLL_MS || 700),
+});
+console.log(`Zincir ${chain.chainId} | sunucu ${chain.server.address} | RPC ${rpcUrls.join(', ')}`);
+
+// ------------------------------------------------------------------ takma ad + simge (zincire yazilmaz)
+const DATA_DIR = new URL('../data/', import.meta.url);
+mkdirSync(DATA_DIR, { recursive: true });
+const PROFILES = new URL('profiles.json', DATA_DIR);
+const profiles = existsSync(PROFILES) ? JSON.parse(readFileSync(PROFILES)) : {};
+let saveTimer = null;
+const saveProfiles = () => {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => writeFileSync(PROFILES, JSON.stringify(profiles, null, 1)), 200);
+};
+
+// ------------------------------------------------------------------ toplu kayit (20 kisi tek islemde)
+const pending = [];
+let flushTimer = null;
+function enqueueRegistration(address) {
+  return new Promise((resolve, reject) => {
+    pending.push({ address, resolve, reject });
+    if (pending.length >= 20) flush();
+    else if (!flushTimer) flushTimer = setTimeout(flush, Number(env.BATCH_MS || 1200));
+  });
+}
+async function flush() {
+  clearTimeout(flushTimer);
+  flushTimer = null;
+  const batch = pending.splice(0, 20);
+  if (!batch.length) return;
+  try {
+    const r = await chain.serverTx(deployment.masa, abi.KayitMasasi, 'registerBatch', [batch.map((b) => b.address)]);
+    batch.forEach((b) => b.resolve(r));
+  } catch (e) {
+    batch.forEach((b) => b.reject(e));
+  }
+  if (pending.length) flush();
+}
+
+// ------------------------------------------------------------------ uygulama
+const app = express();
+app.use(express.json({ limit: '32kb' }));
+const wrap = (fn) => (req, res) => fn(req, res).catch((e) => res.status(400).json({ ok: false, error: e.message || String(e) }));
+const addr = (a) => {
+  if (!isAddress(a || '')) throw new Error('Gecersiz adres');
+  return getAddress(a);
+};
+
+app.get('/api/config', (req, res) => {
+  res.json({
+    chainId: chain.chainId,
+    siradaki: deployment.siradaki,
+    masa: deployment.masa,
+    money: deployment.money,
+    explorer: deployment.explorer || env.EXPLORER_URL || '',
+    registerCodeRequired: Boolean(env.REGISTER_CODE),
+    windowBlocks: 60,
+    drawWindow: 100,
+    blockMs: Number(env.BLOCK_MS || 300),
+    head: chain.head(),
+  });
+});
+
+app.post('/api/register', wrap(async (req, res) => {
+  const address = addr(req.body.address);
+  const nick = String(req.body.nick || '').trim().slice(0, 20);
+  const icon = Math.max(0, Math.min(47, Number(req.body.icon) | 0));
+  if (nick.length < 2) throw new Error('Takma ad en az 2 karakter');
+  if (env.REGISTER_CODE && String(req.body.code || '').trim() !== env.REGISTER_CODE) throw new Error('Kayit kodu yanlis');
+  profiles[address] = { nick, icon };
+  saveProfiles();
+  chain.bus.emit('msg', { type: 'profile', address, nick, icon });
+  const registered = await chain.pub.readContract({ address: deployment.masa, abi: abi.KayitMasasi, functionName: 'registered', args: [address] });
+  if (registered) return res.json({ ok: true, already: true });
+  const r = await enqueueRegistration(address);
+  if ((await chain.pub.getTransactionCount({ address })) === 0) chain.seedNonce(address);
+  const mon = await chain.pub.getBalance({ address });
+  if (mon === 0n) chain.bus.emit('msg', { type: 'warning', message: 'KayitMasasi MON havuzu bos: yeni kayitlara gas gitmiyor' });
+  res.json({ ok: r.status === 'success', hash: r.hash, gasSent: mon > 0n });
+}));
+
+app.get('/api/profiles', (req, res) => res.json(profiles));
+
+app.get('/api/me', wrap(async (req, res) => {
+  const address = addr(req.query.address);
+  const [mon, money, registered] = await Promise.all([
+    chain.pub.getBalance({ address }),
+    chain.pub.readContract({ address: deployment.money, abi: abi.TestTRY, functionName: 'balanceOf', args: [address] }),
+    chain.pub.readContract({ address: deployment.masa, abi: abi.KayitMasasi, functionName: 'registered', args: [address] }),
+  ]);
+  const myTickets = [...chain.tickets].filter(([, t]) => t.owner.toLowerCase() === address.toLowerCase()).map(([id, t]) => ({ id, ...t }));
+  res.json({ address, mon: mon.toString(), money: money.toString(), registered, profile: profiles[address] || null, tickets: myTickets });
+}));
+
+// Etkinlik durumu blok basina onbellekli (RPC butcesini korur)
+const stateCache = new Map();
+async function eventState(id) {
+  const key = `${id}:${chain.head()}`;
+  if (stateCache.has(key)) return stateCache.get(key);
+  const p = (async () => {
+    const [e, queue, pool] = await Promise.all([
+      chain.pub.readContract({ address: deployment.siradaki, abi: abi.Siradaki, functionName: 'getEvent', args: [BigInt(id)] }),
+      chain.pub.readContract({ address: deployment.siradaki, abi: abi.Siradaki, functionName: 'queue', args: [BigInt(id)] }),
+      chain.pub.readContract({ address: deployment.siradaki, abi: abi.Siradaki, functionName: 'pool', args: [BigInt(id)] }),
+    ]);
+    const tickets = [...chain.tickets].filter(([, t]) => t.eventId === String(id)).map(([tid, t]) => ({ id: tid, ...t }));
+    return {
+      id: String(id), name: e.name, organizer: e.organizer, capacity: e.capacity, quota: e.quota,
+      publicMinted: e.publicMinted, inviteMinted: e.inviteMinted, status: ['None', 'Sale', 'Open', 'Ended', 'Cancelled'][e.status],
+      withdrawn: e.withdrawn, doorsBy: Number(e.doorsBy), price: e.price.toString(), revenue: e.revenue.toString(),
+      drawBlock: Number(e.drawBlock), poolCount: e.poolCount, queue, pool: pool.map(String), tickets, head: chain.head(),
+    };
+  })();
+  stateCache.set(key, p);
+  if (stateCache.size > 200) stateCache.delete(stateCache.keys().next().value);
+  return p;
+}
+
+app.get('/api/events', wrap(async (req, res) => {
+  const ids = [...chain.events.keys()];
+  res.json(await Promise.all(ids.map(eventState)));
+}));
+
+app.get('/api/event/:id', wrap(async (req, res) => res.json(await eventState(Number(req.params.id)))));
+
+app.get('/api/gate', wrap(async (req, res) => {
+  const ok = await chain.pub.readContract({ address: deployment.siradaki, abi: abi.Siradaki, functionName: 'isGate', args: [BigInt(req.query.event), addr(req.query.address)] });
+  res.json({ ok });
+}));
+
+app.get('/api/organizer', wrap(async (req, res) => {
+  const ok = await chain.pub.readContract({ address: deployment.siradaki, abi: abi.Siradaki, functionName: 'isOrganizer', args: [addr(req.query.address)] });
+  res.json({ ok });
+}));
+
+app.get('/api/feed', (req, res) => res.json(chain.feed.slice(-100)));
+
+app.post('/api/prepare', wrap(async (req, res) => {
+  const from = addr(req.body.from);
+  const data = String(req.body.data || '');
+  if (!/^0x[0-9a-fA-F]*$/.test(data)) throw new Error('Gecersiz veri');
+  const r = await chain.prepare(from, data);
+  if (!r.ok) chain.bus.emit('msg', { type: 'rejected', from, fn: r.fn, error: r.error });
+  res.json(r);
+}));
+
+app.post('/api/relay', wrap(async (req, res) => {
+  const r = await chain.relay(String(req.body.raw || ''));
+  res.json({ ok: r.status === 'success', ...r });
+}));
+
+app.get('/api/stream', (req, res) => {
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+  const send = (m) => res.write(`data: ${JSON.stringify(m)}\n\n`);
+  send({ type: 'block', number: chain.head() });
+  chain.bus.on('msg', send);
+  const ping = setInterval(() => res.write(': ping\n\n'), 15000);
+  req.on('close', () => { chain.bus.off('msg', send); clearInterval(ping); });
+});
+
+app.get('/api/health', wrap(async (req, res) => {
+  const [masaMon, serverMon] = await Promise.all([
+    chain.pub.getBalance({ address: deployment.masa }),
+    chain.pub.getBalance({ address: chain.server.address }),
+  ]);
+  res.json({
+    ok: true, head: chain.head(), rpcCalls: chain.rpc.stats,
+    masaMon: Number(masaMon) / 1e18, serverMon: Number(serverMon) / 1e18,
+  });
+}));
+
+// on yuz (vite build ciktisi)
+const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+if (existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get('*', (req, res) => res.sendFile('index.html', { root: dist }));
+}
+
+const port = Number(env.PORT || 8787);
+app.listen(port, () => console.log(`Siradaki http://localhost:${port}`));
