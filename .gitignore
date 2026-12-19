@@ -1,0 +1,16 @@
+# gizli bilgiler: ASLA commit etme
+.env
+.env.*
+!.env.example
+*.key
+
+# bagimliliklar ve derleme ciktilari
+node_modules/
+out/
+cache/
+broadcast/
+dist/
+
+# isletim sistemi
+.DS_Store
+Thumbs.db

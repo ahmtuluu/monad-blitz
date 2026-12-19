@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yankı · Ses Testi</title>
+<script src="https://cdn.jsdelivr.net/npm/ggwave@0.4.0/ggwave.js"></script>
+<style>
+  :root { --bg:#0e0f13; --card:#171923; --line:#2a2d3a; --text:#e8e9ee; --muted:#9aa0b1; --accent:#7c5cff; --ok:#2ecc71; --bad:#ff5c5c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 560px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  .tabs { display:flex; gap:8px; margin-bottom: 12px; }
+  .tabs button { flex:1; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  select, input { width:100%; padding:10px; border-radius:8px; border:1px solid var(--line); background:#0f1118; color:var(--text); font-size:15px; }
+  button { padding:12px 14px; border-radius:10px; border:1px solid var(--line); background:#22263a; color:var(--text); font-size:15px; font-weight:600; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); }
+  button.active { outline: 2px solid var(--accent); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  .stats { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-top:12px; }
+  .stat { background:#0f1118; border-radius:8px; padding:10px; text-align:center; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { font-size:12px; color:var(--muted); }
+  .meter { height:10px; background:#0f1118; border-radius:5px; overflow:hidden; margin-top:4px; }
+  .meter div { height:100%; width:0; background:var(--ok); transition: width .1s; }
+  #log { font-family: ui-monospace, Consolas, monospace; font-size:12px; max-height:220px; overflow:auto; white-space:pre-wrap; color:var(--muted); }
+  .big { font-size:28px; font-family: ui-monospace, Consolas, monospace; text-align:center; padding:10px 0; letter-spacing:2px; }
+  .hidden { display:none; }
+  .warn { color:#ffcf5c; font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Yankı · Ses Testi</h1>
+  <div class="sub">Laptop = <b>Verici</b>, telefonlar = <b>Dinleyici</b>. Ses ile kod iletiminin hangi protokol, mesafe ve cihazda çalıştığını ölçer.</div>
+
+  <div id="status" class="card">ggwave yükleniyor…</div>
+
+  <div class="tabs">
+    <button id="tabTx" class="active">📢 Verici</button>
+    <button id="tabRx">🎤 Dinleyici</button>
+  </div>
+
+  <div class="card">
+    <label>Cihaz adı (rapor için)</label>
+    <input id="device" placeholder="örn. MacBook Air / iPhone 13 / Redmi Note 12">
+    <label>Mesafe (metre, rapor için)</label>
+    <input id="distance" type="number" value="3" min="0" step="0.5">
+  </div>
+
+  <!-- VERICI -->
+  <section id="tx">
+    <div class="card">
+      <label>Protokol</label>
+      <select id="protocol"></select>
+      <div class="row">
+        <div><label>Aralık (sn)</label><input id="interval" type="number" value="3" min="1" step="0.5"></div>
+        <div><label>Ses seviyesi (1–100)</label><input id="volume" type="number" value="50" min="1" max="100"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="txStart" class="primary" disabled>Yayını başlat</button>
+        <button id="txStop" disabled>Durdur</button>
+      </div>
+      <div class="big" id="txPayload">——</div>
+      <div class="stats">
+        <div class="stat"><b id="txCount">0</b><span>gönderilen</span></div>
+        <div class="stat"><b id="txAir">–</b><span>iletim süresi (sn)</span></div>
+        <div class="stat"><b id="txProto">–</b><span>protokol</span></div>
+      </div>
+      <div class="sub" style="margin-top:10px">Kod formatı <code>sıra-kod</code> (örn. <code>12-a7k2q9</code>), yani gerçek üründeki 6 karakterlik kod + sıra numarası. <b>İletim süresi</b> kodun ne kadar sürede gönderildiğini gösterir, sözleşmedeki zaman penceresi buna göre seçilecek.</div>
+    </div>
+  </section>
+
+  <!-- DINLEYICI -->
+  <section id="rx" class="hidden">
+    <div class="card">
+      <button id="rxStart" class="primary" style="width:100%" disabled>Mikrofonu başlat</button>
+      <label>Mikrofon seviyesi (genel)</label>
+      <div class="meter"><div id="lvlAll"></div></div>
+      <label>Yüksek frekans enerjisi (17–20 kHz) — ultrasonik ses mikrofona ulaşıyor mu?</label>
+      <div class="meter"><div id="lvlHi" style="background:var(--accent)"></div></div>
+      <div class="big" id="rxPayload">——</div>
+      <div class="stats">
+        <div class="stat"><b id="rxCount">0</b><span>alınan</span></div>
+        <div class="stat"><b id="rxMiss">0</b><span>kaçırılan</span></div>
+        <div class="stat"><b id="rxRate">–</b><span>başarı</span></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="rxReset">Sıfırla</button>
+        <button id="rxCopy">Sonuç satırını kopyala</button>
+      </div>
+      <div class="sub" style="margin-top:10px">Başarı = alınan farklı kodlar / ilk ve son alınan sıra arasındaki kod sayısı. Doğru ölçüm için vericiyi dinleyici başladıktan <b>sonra</b> başlatın ve en az 10 kod bekleyin.</div>
+    </div>
+  </section>
+
+  <div class="card"><div id="log"></div></div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const log = (m) => { const t = new Date().toLocaleTimeString(); $('log').textContent = `[${t}] ${m}\n` + $('log').textContent; };
+const setStatus = (m, ok = true) => { $('status').innerHTML = m; $('status').style.borderColor = ok ? 'var(--line)' : 'var(--bad)'; };
+
+// ggwave resmi ornegindeki yardimci: tipli diziler arasi ham bayt donusumu
+function convertTypedArray(src, type) {
+  const buffer = new ArrayBuffer(src.byteLength);
+  new src.constructor(buffer).set(src);
+  return new type(buffer);
+}
+
+let gg = null, ctx = null, instance = null;
+let txTimer = null, txSeq = 0, txCount = 0;
+let mediaStream = null, recorder = null, analyser = null, meterTimer = null;
+const received = new Set(); let firstSeq = null, lastSeq = null;
+
+const FALLBACK_PROTOCOLS = [
+  'GGWAVE_PROTOCOL_ULTRASOUND_FASTEST', 'GGWAVE_PROTOCOL_ULTRASOUND_FAST', 'GGWAVE_PROTOCOL_ULTRASOUND_NORMAL',
+  'GGWAVE_PROTOCOL_AUDIBLE_FASTEST', 'GGWAVE_PROTOCOL_AUDIBLE_FAST', 'GGWAVE_PROTOCOL_AUDIBLE_NORMAL',
+  'GGWAVE_PROTOCOL_DT_FASTEST', 'GGWAVE_PROTOCOL_DT_FAST', 'GGWAVE_PROTOCOL_DT_NORMAL',
+  'GGWAVE_PROTOCOL_MT_FASTEST', 'GGWAVE_PROTOCOL_MT_FAST', 'GGWAVE_PROTOCOL_MT_NORMAL',
+];
+
+async function boot() {
+  if (!window.isSecureContext) {
+    setStatus('⚠️ Sayfa HTTPS üzerinden açılmamış. Telefonlarda mikrofon <b>çalışmaz</b>. README\'deki HTTPS tünel adımına bakın.', false);
+  }
+  try {
+    gg = await ggwave_factory();
+  } catch (e) {
+    setStatus('❌ ggwave yüklenemedi: ' + e, false); return;
+  }
+  // Protokol listesini kutuphaneden oku, okunamazsa bilinen listeyi kullan.
+  let names = [];
+  try { names = Object.keys(gg.ProtocolId).filter((k) => k.startsWith('GGWAVE_PROTOCOL') && gg.ProtocolId[k] !== undefined); } catch (_) {}
+  if (names.length === 0) names = FALLBACK_PROTOCOLS.filter((n) => gg.ProtocolId && gg.ProtocolId[n] !== undefined);
+  names.sort((a, b) => (b.includes('ULTRASOUND') - a.includes('ULTRASOUND')) || a.localeCompare(b));
+  $('protocol').innerHTML = names.map((n) => `<option value="${n}">${n.replace('GGWAVE_PROTOCOL_', '')}</option>`).join('');
+  if (window.isSecureContext) setStatus(`✅ Hazır. ${names.length} protokol bulundu.`);
+  $('txStart').disabled = false; $('rxStart').disabled = false;
+  log('ggwave yüklendi. Protokoller: ' + names.map((n) => n.replace('GGWAVE_PROTOCOL_', '')).join(', '));
+}
+
+async function ensureAudio() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+    const p = gg.getDefaultParameters();
+    p.sampleRateInp = ctx.sampleRate;
+    p.sampleRateOut = ctx.sampleRate;
+    instance = gg.init(p);
+    log('AudioContext örnekleme hızı: ' + ctx.sampleRate + ' Hz');
+  }
+  if (ctx.state === 'suspended') await ctx.resume();
+}
+
+function randomCode() {
+  const a = 'abcdefghijkmnpqrstuvwxyz23456789';
+  let s = ''; const r = crypto.getRandomValues(new Uint8Array(6));
+  for (const x of r) s += a[x % a.length];
+  return s;
+}
+
+// ------------------------------------------------------------------ VERICI
+function sendOne() {
+  const name = $('protocol').value;
+  const vol = Math.max(1, Math.min(100, +$('volume').value || 50));
+  const payload = `${txSeq}-${randomCode()}`;
+  const waveform = gg.encode(instance, payload, gg.ProtocolId[name], vol);
+  const buf = convertTypedArray(waveform, Float32Array);
+  const audioBuf = ctx.createBuffer(1, buf.length, ctx.sampleRate);
+  audioBuf.getChannelData(0).set(buf);
+  const src = ctx.createBufferSource();
+  src.buffer = audioBuf; src.connect(ctx.destination); src.start(0);
+  const air = buf.length / ctx.sampleRate;
+  txSeq++; txCount++;
+  $('txPayload').textContent = payload;
+  $('txCount').textContent = txCount;
+  $('txAir').textContent = air.toFixed(2);
+  $('txProto').textContent = name.replace('GGWAVE_PROTOCOL_', '').replace('ULTRASOUND', 'US').replace('AUDIBLE', 'AUD');
+  log(`gönderildi ${payload}  (${air.toFixed(2)} sn, ${name.replace('GGWAVE_PROTOCOL_', '')}, ses ${vol})`);
+  return air;
+}
+
+$('txStart').onclick = async () => {
+  await ensureAudio();
+  const intervalSec = Math.max(0.5, +$('interval').value || 3);
+  const air = sendOne();
+  if (air > intervalSec) log(`⚠️ İletim süresi (${air.toFixed(2)} sn) aralıktan (${intervalSec} sn) uzun, kodlar üst üste binecek. Aralığı büyütün.`);
+  txTimer = setInterval(sendOne, intervalSec * 1000);
+  $('txStart').disabled = true; $('txStop').disabled = false;
+};
+$('txStop').onclick = () => {
+  clearInterval(txTimer); txTimer = null;
+  $('txStart').disabled = false; $('txStop').disabled = true;
+  log(`yayın durdu. toplam gönderilen: ${txCount}`);
+};
+
+// ------------------------------------------------------------------ DINLEYICI
+function onPayload(text) {
+  $('rxPayload').textContent = text;
+  const m = /^(\d+)-([a-z0-9]{6})$/.exec(text);
+  if (!m) { log('çözüldü ama format dışı: ' + JSON.stringify(text)); return; }
+  const seq = +m[1];
+  if (firstSeq === null || seq < firstSeq) firstSeq = seq;
+  if (lastSeq === null || seq > lastSeq) lastSeq = seq;
+  received.add(seq);
+  const expected = lastSeq - firstSeq + 1;
+  $('rxCount').textContent = received.size;
+  $('rxMiss').textContent = expected - received.size;
+  $('rxRate').textContent = Math.round((100 * received.size) / expected) + '%';
+  log('alındı ' + text);
+  if (navigator.vibrate) navigator.vibrate(40);
+}
+
+$('rxStart').onclick = async () => {
+  await ensureAudio();
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, autoGainControl: false, noiseSuppression: false },
+    });
+  } catch (e) {
+    setStatus('❌ Mikrofon izni alınamadı: ' + e.message + ' (HTTPS ve tarayıcı iznini kontrol edin)', false); return;
+  }
+  const source = ctx.createMediaStreamSource(mediaStream);
+
+  // Kod cozme: ggwave resmi ornegindeki gibi ScriptProcessor ile 1024 orneklik bloklar
+  recorder = ctx.createScriptProcessor(1024, 1, 1);
+  recorder.onaudioprocess = (e) => {
+    const data = e.inputBuffer.getChannelData(0);
+    const res = gg.decode(instance, convertTypedArray(new Float32Array(data), Int8Array));
+    if (res && res.length > 0) onPayload(new TextDecoder('utf-8').decode(res));
+  };
+  source.connect(recorder);
+  recorder.connect(ctx.destination); // bazi tarayicilarda onaudioprocess icin gerekli (cikis sessiz)
+
+  // Teshis: genel seviye + 17-20 kHz enerjisi
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+  source.connect(analyser);
+  const freq = new Uint8Array(analyser.frequencyBinCount);
+  const time = new Float32Array(analyser.fftSize);
+  const binHz = ctx.sampleRate / analyser.fftSize;
+  const lo = Math.floor(17000 / binHz), hi = Math.min(freq.length - 1, Math.floor(20000 / binHz));
+  meterTimer = setInterval(() => {
+    analyser.getFloatTimeDomainData(time);
+    let rms = 0; for (const v of time) rms += v * v; rms = Math.sqrt(rms / time.length);
+    $('lvlAll').style.width = Math.min(100, rms * 400) + '%';
+    analyser.getByteFrequencyData(freq);
+    let peak = 0; for (let i = lo; i <= hi; i++) peak = Math.max(peak, freq[i]);
+    $('lvlHi').style.width = Math.round((peak / 255) * 100) + '%';
+  }, 100);
+
+  $('rxStart').disabled = true; $('rxStart').textContent = '🎤 Dinleniyor…';
+  log('mikrofon açık, dinleniyor');
+};
+
+$('rxReset').onclick = () => {
+  received.clear(); firstSeq = lastSeq = null;
+  $('rxCount').textContent = '0'; $('rxMiss').textContent = '0'; $('rxRate').textContent = '–'; $('rxPayload').textContent = '——';
+  log('sayaçlar sıfırlandı');
+};
+
+$('rxCopy').onclick = async () => {
+  const expected = firstSeq === null ? 0 : lastSeq - firstSeq + 1;
+  const line = [
+    $('device').value || '?', 'protokol: (vericiye bakın)',
+    ($('distance').value || '?') + ' m', `${received.size}/${expected}`,
+    expected ? Math.round((100 * received.size) / expected) + '%' : '-',
+  ].join(' | ');
+  try { await navigator.clipboard.writeText(line); log('kopyalandı: ' + line); }
+  catch { prompt('Kopyalayın:', line); }
+};
+
+// ------------------------------------------------------------------ sekmeler
+function tab(which) {
+  $('tx').classList.toggle('hidden', which !== 'tx');
+  $('rx').classList.toggle('hidden', which !== 'rx');
+  $('tabTx').classList.toggle('active', which === 'tx');
+  $('tabRx').classList.toggle('active', which === 'rx');
+}
+$('tabTx').onclick = () => tab('tx');
+$('tabRx').onclick = () => tab('rx');
+if (/Android|iPhone|iPad/i.test(navigator.userAgent)) tab('rx');
+
+boot();
+</script>
+</body>
+</html>

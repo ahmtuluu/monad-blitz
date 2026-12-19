@@ -1,0 +1,11 @@
+{
+  "name": "yanki-chain-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sim": "node --env-file=.env simulate.mjs"
+  },
+  "dependencies": {
+    "viem": "^2.21.0"
+  }
+}
