@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   api, register, sendTx, useWallet, useConfig, useEvents, useHead, useProfiles, useStream, pickEvent, explain, tl, lc, short,
-  ICONS, STATUS_TR, txLink, parseGateCode, drawOverdue, ticketOf, queuePosOf, myEvents, type Config, type TxResult, type EventState,
+  ICONS, STATUS_TR, txLink, parseGateCode, drawOverdue, ticketOf, queuePosOf, splitEvents, type Config, type TxResult, type EventState,
 } from './lib';
 import { Scanner } from './Scanner';
 
@@ -52,7 +52,7 @@ export function Phone() {
   const my = lc(acc.address);
   const ticket = ev ? ticketOf(ev, my) : undefined;
   const queuePos = ev ? queuePosOf(ev, my) : -1;
-  const mine = myEvents(list, my);
+  const { mine, others } = splitEvents(list, my);
   const publicLeft = ev ? ev.capacity - ev.quota - ev.publicMinted : 0;
   const blocksLeft = ev && ev.drawBlock ? Math.max(0, ev.drawBlock - head) : 0;
   const crowded = ev ? ev.queue.length >= 3 && ev.poolCount === 0 : false;
@@ -161,17 +161,17 @@ export function Phone() {
         </section>
       )}
 
-      {(mine.length > 1 || (mine.length === 1 && mine[0].id !== ev?.id)) && (
-        <section className="card my-events">
-          <h3>Biletlerim ve sıralarım</h3>
-          {mine.map((e) => (
+      {[...mine, ...others].some((e) => e.id !== ev?.id) && [{ title: 'Biletlerim ve sıralarım', items: mine }, { title: 'Satıştaki etkinlikler', items: others }].map(({ title, items }) => items.length > 0 && (
+        <section key={title} className="card my-events">
+          <h3>{title}</h3>
+          {items.map((e) => (
             <button key={e.id} className={`my-event ${e.id === ev?.id ? 'on' : ''}`} disabled={!!busy} onClick={() => setSel(e.id)}>
               <b>{e.name}</b>
               <small>{involvement(e, my)} · {STATUS_TR[e.status]}</small>
             </button>
           ))}
         </section>
-      )}
+      ))}
 
       {toast && (
         <div className={`toast ${toast.ok ? 'ok' : 'bad'}`} onClick={() => setToast(null)}>

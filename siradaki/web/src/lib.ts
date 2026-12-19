@@ -222,9 +222,11 @@ export function pickEvent(list: EventState[], wanted?: string | null, my?: strin
     || last(isLive) || list[list.length - 1] || null;
 }
 
-/** Telefondaki liste: kisinin bileti/sirasi olanlar + satistaki diger etkinlikler, yeniden eskiye. */
-export const myEvents = (list: EventState[], my: string) =>
-  list.filter((e) => isLive(e) || ticketOf(e, my) || queuePosOf(e, my) >= 0).reverse();
+/** Telefondaki listeler, yeniden eskiye: kisinin bileti/sirasi olanlar ve satistaki digerleri. */
+export function splitEvents(list: EventState[], my: string) {
+  const isMine = (e: EventState) => !!ticketOf(e, my) || queuePosOf(e, my) >= 0;
+  return { mine: list.filter(isMine).reverse(), others: list.filter((e) => !isMine(e) && e.status === 'Sale').reverse() };
+}
 
 export function txLink(cfg: Config | null, hash?: string) {
   return cfg?.explorer && hash ? `${cfg.explorer}/tx/${hash}` : undefined;
