@@ -6,6 +6,7 @@ import { encodeFunctionData, encodeAbiParameters, keccak256, createPublicClient,
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { readFileSync } from 'node:fs';
 import { createRpc } from '../server/chain.mjs';
+import { registerMessage } from '../shared/messages.mjs';
 import abiAll from '../shared/abi.json' with { type: 'json' };
 
 const BASE = process.env.BASE_URL || 'http://localhost:8787';
@@ -30,6 +31,12 @@ async function send(p, functionName, args) {
   });
   return api('/api/relay', { raw });
 }
+/** signer: imzayi atan cuzdan (normalde adresin kendisi). unsigned: imzasiz istek. */
+async function register(acc, nick, icon, { signer = acc, unsigned = false } = {}) {
+  const message = registerMessage({ chainId: cfg.chainId, siradaki: cfg.siradaki, address: acc.address, nick, icon });
+  const sig = unsigned ? undefined : await signer.signMessage({ message });
+  return api('/api/register', { address: acc.address, nick, icon, code: process.env.REGISTER_CODE, sig });
+}
 const ev = (id) => api(`/api/event/${id}`);
 const ownerOf = async (id, tokenId) => (await ev(id)).tickets.find((t) => t.id === String(tokenId))?.owner?.toLowerCase();
 
@@ -40,10 +47,20 @@ console.log('\n1) Toplu kayit');
 const P = Array.from({ length: 9 }, (_, i) => phone(`kisi${i}`));
 const org = phone('organizator');
 const t0 = Date.now();
-const regs = await Promise.all([...P, org].map((p, i) => api('/api/register', { address: p.acc.address, nick: p.label, icon: i, code: process.env.REGISTER_CODE })));
+const regs = await Promise.all([...P, org].map((p, i) => register(p.acc, p.label, i)));
 check(regs.every((r) => r.ok), `10 kayit (${Date.now() - t0} ms, toplu islemle)`);
 const me = await api(`/api/me?address=${P[0].acc.address}`);
 check(BigInt(me.mon) > 0n && BigInt(me.money) > 0n, 'kayitla MON ve tTRY geldi');
+
+// profil korumasi: ad ve simgeyi yalnizca adresin sahibi, yalnizca bir kez belirler
+const victim = P[0].acc;
+const noSig = await register(victim, 'sahte', 9, { unsigned: true });
+check(!noSig.ok && noSig.error === 'Imza gecersiz', `imzasiz kayit: ${noSig.error}`);
+const wrongSig = await register(victim, 'sahte', 9, { signer: P[1].acc });
+check(!wrongSig.ok && wrongSig.error === 'Imza gecersiz', `baska cuzdanin imzasi: ${wrongSig.error}`);
+await register(victim, 'yeni ad', 9);
+const prof = (await api(`/api/me?address=${victim.address}`)).profile;
+check(prof?.nick === P[0].label && prof?.icon === 0, `ikinci kayit profili degistirmez: ${prof?.nick}`);
 
 // organizator onayi (deployer anahtariyla, dogrudan zincire)
 const dep = JSON.parse(readFileSync(new URL('../deployment.json', import.meta.url)));

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  api, sendTx, useWallet, useConfig, useEvents, useHead, useProfiles, useStream, pickEvent, explain, tl, lc, short,
-  ICONS, STATUS_TR, txLink, parseGateCode, type TxResult, type EventState,
+  api, register, sendTx, useWallet, useConfig, useEvents, useHead, useProfiles, useStream, pickEvent, explain, tl, lc, short,
+  ICONS, STATUS_TR, txLink, parseGateCode, type Config, type TxResult, type EventState,
 } from './lib';
 import { Scanner } from './Scanner';
 
@@ -45,7 +45,7 @@ export function Phone() {
   };
 
   if (!me || !cfg) return <div className="phone center"><div className="spinner" /></div>;
-  if (!me.registered || !me.profile) return <Register address={acc.address} codeRequired={cfg.registerCodeRequired} onDone={loadMe} />;
+  if (!me.registered || !me.profile) return <Register acc={acc} cfg={cfg} onDone={loadMe} />;
 
   const my = lc(acc.address);
   const ticket = ev?.tickets.find((t) => lc(t.owner) === my);
@@ -198,7 +198,7 @@ function FriendSend({ busy, onSend }: { busy: boolean; onSend: (to: string) => v
   );
 }
 
-function Register({ address, codeRequired, onDone }: { address: string; codeRequired: boolean; onDone: () => void }) {
+function Register({ acc, cfg, onDone }: { acc: ReturnType<typeof useWallet>; cfg: Config; onDone: () => void }) {
   const [nick, setNick] = useState('');
   const [icon, setIcon] = useState(() => Math.floor(Math.random() * ICONS.length));
   const [code, setCode] = useState('');
@@ -208,11 +208,10 @@ function Register({ address, codeRequired, onDone }: { address: string; codeRequ
     setBusy(true);
     setErr('');
     try {
-      const r = await api('/api/register', { address, nick, icon, code });
-      if (!r.ok) throw new Error(r.error || 'Kayıt olmadı');
+      await register(acc, cfg, { nick, icon, code });
       onDone();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(explain(e.message));
     } finally {
       setBusy(false);
     }
@@ -229,7 +228,7 @@ function Register({ address, codeRequired, onDone }: { address: string; codeRequ
           <button key={i} className={i === icon ? 'on' : ''} onClick={() => setIcon(i)}>{ic}</button>
         ))}
       </div>
-      {codeRequired && (<><label>Kayıt kodu</label><input value={code} onChange={(e) => setCode(e.target.value)} /></>)}
+      {cfg.registerCodeRequired && (<><label>Kayıt kodu</label><input value={code} onChange={(e) => setCode(e.target.value)} /></>)}
       <button className="btn primary" disabled={busy || nick.trim().length < 2} onClick={submit}>
         {busy ? 'Cüzdanın hazırlanıyor…' : 'Katıl'}
       </button>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { encodeFunctionData, type Abi, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import abiAll from '../../shared/abi.json';
+import { cleanNick, registerMessage } from '../../shared/messages.mjs';
 
 export const SIRADAKI_ABI = abiAll.Siradaki as Abi;
 
@@ -86,6 +87,15 @@ export function useWallet(role: string): PrivateKeyAccount {
     return privateKeyToAccount(key);
   });
   return acc;
+}
+
+/** Kayit: ad ve simge cuzdanla imzalanir, boylece kimse baskasinin profilini yazamaz. */
+export async function register(acc: PrivateKeyAccount, cfg: Config, p: { nick: string; icon: number; code?: string }) {
+  const nick = cleanNick(p.nick);
+  const message = registerMessage({ chainId: cfg.chainId, siradaki: cfg.siradaki, address: acc.address, nick, icon: p.icon });
+  const r = await api('/api/register', { address: acc.address, nick, icon: p.icon, code: p.code, sig: await acc.signMessage({ message }) });
+  if (!r.ok) throw new Error(r.error || 'Kayıt olmadı');
+  return r;
 }
 
 export interface TxResult { ok: boolean; error?: string; hash?: string; fn?: string; ms?: number }

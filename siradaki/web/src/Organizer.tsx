@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, sendTx, useWallet, useConfig, useEvents, explain, tl, short, STATUS_TR, txLink, type EventState } from './lib';
+import { api, register, sendTx, useWallet, useConfig, useEvents, explain, tl, short, STATUS_TR, txLink, type EventState } from './lib';
 
 export function Organizer() {
   const acc = useWallet('organizer');
@@ -48,7 +48,7 @@ export function Organizer() {
           <p className="fine">Onay için sunucuda: <code>npm run approve-organizer -- {acc.address}</code></p>
         )}
         {registered === false && (
-          <button className="btn small" onClick={() => api('/api/register', { address: acc.address, nick: 'Organizatör', icon: 40 }).then(() => setRegistered(true))}>
+          <button className="btn small" onClick={() => register(acc, cfg!, { nick: 'Organizatör', icon: 40 }).then(() => setRegistered(true))}>
             Gas için MON al (kayıt masası)
           </button>
         )}

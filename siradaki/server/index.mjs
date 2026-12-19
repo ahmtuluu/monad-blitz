@@ -2,8 +2,9 @@
 import express from 'express';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { isAddress, getAddress } from 'viem';
+import { isAddress, getAddress, verifyMessage } from 'viem';
 import { createChain, abi } from './chain.mjs';
+import { cleanNick, registerMessage } from '../shared/messages.mjs';
 
 const env = process.env;
 const deployment = JSON.parse(readFileSync(new URL('../deployment.json', import.meta.url)));
@@ -59,6 +60,12 @@ async function flush() {
   if (pending.length) flush();
 }
 
+/** Metni gercekten bu adres mi imzaladi? Bozuk imza hata firlatmaz, false doner. */
+async function signedBy(address, message, signature) {
+  if (!/^0x[0-9a-fA-F]{130}$/.test(String(signature || ''))) return false;
+  return verifyMessage({ address, message, signature }).catch(() => false);
+}
+
 // ------------------------------------------------------------------ uygulama
 const app = express();
 app.use(express.json({ limit: '32kb' }));
@@ -85,20 +92,30 @@ app.get('/api/config', (req, res) => {
 
 app.post('/api/register', wrap(async (req, res) => {
   const address = addr(req.body.address);
-  const nick = String(req.body.nick || '').trim().slice(0, 20);
+  const nick = cleanNick(req.body.nick);
   const icon = Math.max(0, Math.min(47, Number(req.body.icon) | 0));
   if (nick.length < 2) throw new Error('Takma ad en az 2 karakter');
   if (env.REGISTER_CODE && String(req.body.code || '').trim() !== env.REGISTER_CODE) throw new Error('Kayit kodu yanlis');
-  profiles[address] = { nick, icon };
-  saveProfiles();
-  chain.bus.emit('msg', { type: 'profile', address, nick, icon });
+  const message = registerMessage({ chainId: chain.chainId, siradaki: deployment.siradaki, address, nick, icon });
+  if (!(await signedBy(address, message, req.body.sig))) throw new Error('Imza gecersiz');
+  // Profil bir kez yazilir, degismez: yoksa bilet satan kisi kendini alici gibi gosterebilir (v4 Bolum 12, T4).
+  const saveProfile = () => {
+    if (!profiles[address]) {
+      profiles[address] = { nick, icon };
+      saveProfiles();
+      chain.bus.emit('msg', { type: 'profile', address, nick, icon });
+    }
+    return profiles[address];
+  };
   const registered = await chain.pub.readContract({ address: deployment.masa, abi: abi.KayitMasasi, functionName: 'registered', args: [address] });
-  if (registered) return res.json({ ok: true, already: true });
+  if (registered) return res.json({ ok: true, already: true, profile: saveProfile() });
   const r = await enqueueRegistration(address);
+  if (r.status !== 'success') throw new Error('Kayit islemi zincirde basarisiz oldu, tekrar deneyin');
+  const profile = saveProfile();
   if ((await chain.pub.getTransactionCount({ address })) === 0) chain.seedNonce(address);
   const mon = await chain.pub.getBalance({ address });
   if (mon === 0n) chain.bus.emit('msg', { type: 'warning', message: 'KayitMasasi MON havuzu bos: yeni kayitlara gas gitmiyor' });
-  res.json({ ok: r.status === 'success', hash: r.hash, gasSent: mon > 0n });
+  res.json({ ok: true, hash: r.hash, gasSent: mon > 0n, profile });
 }));
 
 app.get('/api/profiles', (req, res) => res.json(profiles));

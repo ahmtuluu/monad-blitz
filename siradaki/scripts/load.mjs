@@ -5,6 +5,7 @@ import { encodeFunctionData, createPublicClient, createWalletClient, custom, def
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { readFileSync } from 'node:fs';
 import { createRpc } from '../server/chain.mjs';
+import { registerMessage } from '../shared/messages.mjs';
 import abiAll from '../shared/abi.json' with { type: 'json' };
 
 const BASE = process.env.BASE_URL || 'http://localhost:8787';
@@ -37,7 +38,12 @@ const admin = createWalletClient({ account: privateKeyToAccount(process.env.DEPL
 
 const phones = Array.from({ length: N }, () => privateKeyToAccount(generatePrivateKey()));
 console.log(`${N} telefon, kapasite ${CAP}`);
-await timed('kayit (toplu)', phones, (p, i) => api('/api/register', { address: p.address, nick: `yuk${i}`, icon: i % 48, code: process.env.REGISTER_CODE }));
+await timed('kayit (toplu)', phones, async (p, i) => {
+  const nick = `yuk${i}`;
+  const icon = i % 48;
+  const sig = await p.signMessage({ message: registerMessage({ chainId: dep.chainId, siradaki: dep.siradaki, address: p.address, nick, icon }) });
+  return api('/api/register', { address: p.address, nick, icon, code: process.env.REGISTER_CODE, sig });
+});
 
 const h = await admin.writeContract({ address: dep.siradaki, abi: abiAll.Siradaki, functionName: 'createEvent', args: ['Yuk testi', CAP, 0, 150000n, BigInt(Math.floor(Date.now() / 1000) + 86400)] });
 await pub.waitForTransactionReceipt({ hash: h });
