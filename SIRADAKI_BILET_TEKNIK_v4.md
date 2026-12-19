@@ -35,7 +35,7 @@ v3 yalnızca bir dokümandı, bu yüzden kanıt isteyen maddelerde puanı sıfı
 | Fikir ve anlatım | 8,5 | 9 | Canlı kura: salon 30 saniye sahneye kilitleniyor |
 | Ana iddianın doğruluğu | 5 | 9 | v3'te sıra boşken satıcı alıcıyı **seçebiliyordu** |
 | Monad'a uygunluk | 4 | 9 | Reserve Balance, 300 ms blok, gas limiti, 100 blok log sınırı |
-| Kontrat güvenliği | 6,5 | 9 | 29 test, iptal ve iade yolu, kasa denkliği |
+| Kontrat güvenliği | 6,5 | 9 | 54 test (48 birim + 6 değişmez), iptal ve iade yolu, kasa denkliği |
 | Salonda çalışma | 5 | 8,5 | 40 telefonluk yük denemesi; testnet provası kaldı |
 | Ticari plan | 6,5 | 7,5 | Gerçek müşteri cevabı hâlâ eksik |
 | **Ortalama** | **5,9** | **8,7** | |
@@ -156,7 +156,7 @@ returnTicket
 
 | Deneme | Sonuç |
 |---|---|
-| `forge test` | 29/29. Her değişmez 30.000 rastgele çağrıyla sınandı |
+| `forge test` | 54/54 (48 birim + 6 değişmez). Her değişmez 30.000 rastgele çağrıyla sınandı |
 | Kura adaleti | 10 aday, 300 kura: tanıdığın kazanma sayısı beklenen aralıkta (10-60) |
 | Uçtan uca, gerçek tarayıcılar | Kayıt, alım, davetiye, kura, anında takas, reddedilen gönderim, kapı, para iadesi, gelir çekme: hepsi geçti |
 | 40 telefon aynı anda, RPC 16 istek/sn ile sınırlı | Kayıt 40/40 (en yavaş 4,7 sn), sıraya giriş 38/38 (en yavaş 5,0 sn) |
