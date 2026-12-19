@@ -1,6 +1,6 @@
 // Siradaki sunucusu: API + SSE + on yuzu ayni adresten yayinlar. TEK KOPYA calismalidir (nonce sirasi).
 import express from 'express';
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isAddress, getAddress, parseEther, verifyMessage } from 'viem';
 import { createChain, abi } from './chain.mjs';
@@ -64,6 +64,21 @@ const wrongCodes = limiter(50, 600_000); // IP basina 10 dakikada 50 yanlis kod
 const DATA_DIR = new URL('../data/', import.meta.url);
 mkdirSync(DATA_DIR, { recursive: true });
 const PROFILES = new URL('profiles.json', DATA_DIR);
+// Demo sifirlama: DATA_RESET degeri her degistiginde BIR KEZ takma adlar silinir ve o ana kadarki etkinlikler gizlenir.
+// (Zincirdeki kayitlar silinemez; yalnizca ekranlarda gosterilmez.)
+const RESET = new URL('reset.json', DATA_DIR);
+let reset = existsSync(RESET) ? JSON.parse(readFileSync(RESET)) : { label: '', firstEvent: 1 };
+let resetPending = Boolean(env.DATA_RESET) && env.DATA_RESET !== reset.label;
+if (resetPending) rmSync(PROFILES, { force: true });
+/** Etkinlik listesi kurulduktan sonra cagrilir. */
+function finishReset() {
+  if (!resetPending) return;
+  reset = { label: env.DATA_RESET, firstEvent: Math.max(0, ...[...chain.events.keys()].map(Number)) + 1 };
+  writeFileSync(RESET, JSON.stringify(reset));
+  resetPending = false;
+  console.log(`Sifirlandi (${reset.label}): takma adlar silindi, #${reset.firstEvent} oncesi etkinlikler gizli`);
+}
+const visible = (id) => Number(id) >= reset.firstEvent;
 const profiles = existsSync(PROFILES) ? JSON.parse(readFileSync(PROFILES)) : {};
 let saveTimer = null;
 const saveProfiles = () => {
@@ -192,7 +207,7 @@ function cached(key, version, load) {
 // Etkinlik durumu: kontrattaki her degisiklik olay yazar, olay islenince surum artar.
 async function eventState(id) {
   const version = chain.version(id);
-  if (!version) throw new Error('Etkinlik bulunamadi');
+  if (!version || !visible(id)) throw new Error('Etkinlik bulunamadi');
   const state = await cached(`event:${id}`, version, async () => {
     const tickets = [...chain.tickets].filter(([, t]) => t.eventId === String(id)).map(([tid, t]) => ({ id: tid, ...t }));
     const [e, queue, pool] = await Promise.all(['getEvent', 'queue', 'pool'].map((fn) => chain.read(fn, [BigInt(id)])));
@@ -208,10 +223,14 @@ async function eventState(id) {
 
 // Acilista durum kontrattan kurulana kadar bos liste yerine "hazir degil" doner; ekranlar "Yukleniyor" yazar.
 app.use(['/api/events', '/api/event', '/api/gate'], (req, res, next) =>
-  chain.ready() ? next() : res.status(503).json({ ok: false, error: 'Yukleniyor' }));
+{
+  if (!chain.ready()) return res.status(503).json({ ok: false, error: 'Yukleniyor' });
+  finishReset();
+  next();
+});
 
 app.get('/api/events', wrap(async (req, res) => {
-  const ids = [...chain.events.keys()];
+  const ids = [...chain.events.keys()].filter(visible);
   res.json(await Promise.all(ids.map(eventState)));
 }));
 
