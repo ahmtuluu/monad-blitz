@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import { api, drawOverdue, useConfig, useEvents, useHead, useProfiles, useStream, pickEvent, ICONS, lc, short, tl, STATUS_TR, type Profile, type StreamMsg } from './lib';
 
 interface FeedItem { id: number; icon: string; text: string; tone: string; tx?: string; block?: number }
@@ -64,13 +65,16 @@ export function Stage() {
     }
   });
 
+  const joinUrl = wanted ? `${location.origin}/#/?e=${wanted}` : `${location.origin}/`;
+  const [joinQr, setJoinQr] = useState('');
+  useEffect(() => { QRCode.toDataURL(joinUrl, { margin: 1, width: 480 }).then(setJoinQr); }, [joinUrl]);
+
   useEffect(() => { if (swap) { const t = setTimeout(() => setSwap(null), 3500); return () => clearTimeout(t); } }, [swap]);
 
   if (!ev || !cfg) return <div className="stage center"><h1 className="logo">Sıradaki</h1><p>{ready ? 'Etkinlik bekleniyor…' : 'Yükleniyor…'}</p></div>;
 
   const sold = ev.publicMinted + ev.inviteMinted;
   const blocksLeft = ev.drawBlock ? Math.max(0, ev.drawBlock - head) : 0;
-  const joinUrl = `${location.origin}/`;
 
   return (
     <div className="stage">
@@ -84,7 +88,10 @@ export function Stage() {
           <span className={`pill s-${ev.status}`}>{STATUS_TR[ev.status]}</span>
           <span className="block-no">blok {head.toLocaleString('tr-TR')}</span>
         </div>
-        <div className="join">Katıl: <b>{joinUrl.replace(/^https?:\/\//, '')}</b></div>
+        <div className="join">
+          {joinQr && <img src={joinQr} alt="Katılım QR kodu" />}
+          <div>Telefonunla okut, katıl<b>{location.host}</b></div>
+        </div>
       </header>
 
       <main className="stage-grid">
